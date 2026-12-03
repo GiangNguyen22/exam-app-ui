@@ -1,0 +1,130 @@
+# NHẬT KÝ TÍNH NĂNG & THAY ĐỔI MÃ NGUỒN (FEATURE & CODE CHANGELOG)
+
+> **Dự án**: Hệ thống Phê duyệt & Phát hành Đề thi An toàn (Exam Application & Backend)  
+> **Quy tắc bắt buộc**: Mọi tính năng thêm mới, cải tiến, tái cấu trúc (refactoring) hoặc sửa đổi logic nghiệp vụ **BẮT BUỘC** phải được ghi lại vào tài liệu này.
+
+---
+
+## 1. QUY CHUẨN GHI NHẬT KÝ THAY ĐỔI
+Mỗi bản ghi thay đổi cần bao gồm các thông tin:
+1. **Mã Task & Tên Tính Năng**: (Ví dụ `TASK-S6-B: Refresh Token Rotation`).
+2. **Ngày thực hiện & Người thực hiện**: `YYYY-MM-DD` | `Author`.
+3. **Mục đích & Lý do**: Tại sao thêm mới hoặc sửa đổi.
+4. **Mô tả chi tiết chức năng (What was changed/added)**:
+   - Nghiệp vụ hoạt động như thế nào.
+   - Luồng dữ liệu mới.
+5. **Danh sách Files thay đổi**:
+   - Backend files (Controller, Service, Entity, DTO, Config).
+   - Android files (Screens, ViewModels, Components, Network, Monitors).
+6. **Thay đổi Hợp đồng API (API Contracts)**:
+   - Endpoint mới / sửa đổi (Method, Path, Request, Response, Status Codes).
+7. **Quy tắc Bảo mật & Kiểm thử**:
+   - Các kịch bản test đã chạy để nghiệm thu tính năng.
+
+---
+
+## 2. BẢNG TỔNG HỢP CÁC TÍNH NĂNG & SỬA ĐỔI
+
+| Mã Task | Tên tính năng / Sửa đổi | Phạm vi | Ngày | Trạng thái |
+| :--- | :--- | :---: | :---: | :---: |
+| `TASK-S1` | Cách ly Secret, đưa DB credentials & JWT secret vào `.env` | Backend | 2026-11-23 | **Hoàn thành** |
+| `TASK-S2` | Network Security Config & Chặn cleartext HTTP | Android | 2026-11-23 | **Hoàn thành** |
+| `TASK-S3` | Lưu trữ Token an toàn bằng Android Keystore (AES-256-GCM) | Android | 2026-11-23 | **Hoàn thành** |
+| `TASK-S4` | Kiểm tra quyền sở hữu đề thi (Anti-IDOR) | Backend | 2026-11-23 | **Hoàn thành** |
+| `TASK-S5` | Bảo vệ endpoint `/uploads/**` & Kiểm tra Magic Bytes file ảnh | Backend | 2026-11-23 | **Hoàn thành** |
+| `TASK-S6-A` | Giới hạn tần suất gọi API (Rate Limit) & Khóa Brute-Force | Backend | 2026-11-24 | **Hoàn thành** |
+| `TASK-S6-B` | Cặp Access Token (15p) & Refresh Token Rotation (7 ngày) | Backend & Android | 2026-11-24 | **Hoàn thành** |
+| `TASK-S7` | Chuẩn hóa Enum sự kiện giám sát phòng thi | Backend & Android | 2026-11-24 | **Hoàn thành** |
+| `TASK-S8, S9` | Mã hóa AES-256-GCM bộ đệm offline & Xóa trắng sau nộp bài | Android | 2026-12-03 | **Hoàn thành** |
+| `TASK-T2` | Quản lý phiên bản đề (`ExamVersion`) & Khóa sửa khi gửi duyệt | Backend & Android | 2026-12-03 | **Hoàn thành** |
+| `TASK-T6` | Mã hóa nội dung câu hỏi CSDL bằng AES-256-GCM | Backend | 2026-12-03 | **Hoàn thành** |
+| `TASK-T1, T3`| Phê duyệt đề thi Maker-Checker (Role Approver) | Backend & Android | 2026-12-03 | **Hoàn thành** |
+| `TASK-T4` | Kiểm tra tính toàn vẹn đề thi bằng HMAC-SHA256 | Backend & Android | 2026-12-03 | **Hoàn thành** |
+| `TASK-T5` | Quản lý phát hành theo lớp & Thu hồi đề thi khẩn cấp | Backend & Android | 2026-12-03 | **Hoàn thành** |
+| `TASK-T8` | Giao diện Approver kiểm duyệt & Teacher phát hành/thu hồi đề | Android | 2026-12-03 | **Hoàn thành** |
+| `TASK-T9` | Chống gian lận Client: ScreenCaptureCallback, xóa Clipboard, Split-Screen | Android | 2026-12-03 | **Hoàn thành** |
+| `TASK-T10`| Giám sát Live Proctoring qua WebSocket & Cảnh báo tức thì | Backend & Android | - | Chờ triển khai |
+
+---
+
+## 3. CHI TIẾT TỪNG TÍNH NĂNG VÀ SỬA ĐỔI
+
+*(Khi bạn hoặc AI hoàn thành một task, hãy bổ sung mục chi tiết vào đây theo template chuẩn dưới đây)*
+
+```markdown
+### [TASK-XXX] Tên Chức Năng Cụ Thể
+* **Ngày thực hiện**: YYYY-MM-DD
+* **Người thực hiện**: ...
+* **Phạm vi tác động**: Backend / Android / Cả hai
+
+#### 1. Mô tả chi tiết chức năng:
+- Mô tả chức năng làm gì, giải quyết vấn đề gì...
+- Chi tiết logic nghiệp vụ hoặc thuật toán mới...
+
+#### 2. Danh sách file thay đổi:
+- **Tạo mới**:
+  - `path/to/NewFile.java`
+- **Chỉnh sửa**:
+  - `path/to/ModifiedFile.kt`
+
+#### 3. Thay đổi API Contract (nếu có):
+- **POST `/api/example`**:
+  - Request: `{ "field": "value" }`
+  - Response: `{ "success": true, "data": ... }`
+
+#### 4. Kiểm thử & Đảm bảo chất lượng:
+- Unit test / Integration test đã viết: ...
+- Kết quả test: PASS 100%.
+```
+
+---
+
+### [2026-12-03] Phase 5 Android: Client Security Hardening, Encrypted Offline Buffers & Approver/Release Workflow UI
+* **Ngày thực hiện**: 2026-12-03
+* **Phạm vi tác động**: Android
+
+#### 1. Mô tả chi tiết chức năng:
+- **Mã hóa bộ đệm ngoại tuyến AES-256-GCM & Tự xóa sau nộp bài**:
+  - `ExamAttemptStore` và `ProctoringEventBuffer` mã hóa toàn bộ payload JSON bằng `KeystoreCryptoManager` với tiền tố `ENC_V1:` trước khi ghi `SharedPreferences`, đồng thời xóa sạch sau khi nộp bài thành công (`flushAndClear` / `reset`).
+  - `NetworkMonitor` ghi nhận trực tiếp sự kiện `CONNECTION_LOST` / `CONNECTION_RESTORED` và tự động flush khi kết nối khôi phục trong lúc đang thi.
+- **Bảo vệ chống gian lận phía Client (`ScreenCaptureManager`, `ExamTakingScreen`)**:
+  - Bật `FLAG_SECURE`, đăng ký `Activity.ScreenCaptureCallback` (Android 14+ với quyền `DETECT_SCREEN_CAPTURE`), vô hiệu hóa bôi đen/sao chép câu hỏi (`DisableSelection`), xóa sạch Clipboard khi vào/rời màn hình thi, phát hiện chế độ chia đôi màn hình (`SPLIT_SCREEN_DETECTED`), và chuẩn hóa URL ảnh qua `ApiClient.resolveMediaUrl`.
+  - Xử lý HTTP `409`/`403` cho các ca thi bị thu hồi (`REVOKED` / `CANCELLED`) ở màn hình phòng chờ, đang thi và nộp bài.
+- **Giao diện Phê duyệt (Approver) & Quản lý Phát hành/Thu hồi (Teacher)**:
+  - Bổ sung `Role.APPROVER`, điều hướng và màn hình `ApproverDashboardScreen` + `ApproverExamReviewScreen` (xem câu hỏi, xác minh chữ ký toàn vẹn HMAC-SHA256, lịch sử duyệt, bắt buộc lý do ≥ 10 ký tự khi từ chối hoặc yêu cầu chỉnh sửa).
+  - Bổ sung `ReleaseExamScreen` với Material 3 `DatePickerDialog` / `TimePicker`, chọn nhiều nhóm sinh viên, danh sách ca phát hành và thu hồi ca đơn lẻ / toàn bộ khẩn cấp (bắt buộc lý do ≥ 5 ký tự).
+  - Cập nhật `TeacherExamListScreen` hiển thị trạng thái workflow + version `v{n}`, nút `Gửi duyệt`, khóa sửa khi không ở trạng thái chỉnh sửa được, và nút `Phát hành / Thu hồi`.
+  - Cập nhật `AuthViewModel` lưu đầy đủ `refreshToken` khi đăng nhập để kích hoạt Refresh Token Rotation.
+
+#### 2. Danh sách file thay đổi:
+- **Tạo mới**:
+  - `app/src/main/java/com/internalexam/data/AppConstants.kt`
+  - `app/src/main/java/com/internalexam/monitor/ScreenCaptureManager.kt`
+  - `app/src/main/java/com/internalexam/ui/approver/ApproverViewModel.kt`
+  - `app/src/main/java/com/internalexam/ui/approver/ApproverScreens.kt`
+  - `app/src/main/java/com/internalexam/ui/teacher/ReleaseExamScreen.kt`
+  - `app/src/test/java/com/internalexam/ClientSecurityBufferAndRoleTest.kt`
+- **Chỉnh sửa**:
+  - `app/src/main/AndroidManifest.xml`
+  - `app/src/main/java/com/internalexam/data/ExamAttemptStore.kt`
+  - `app/src/main/java/com/internalexam/data/auth/AuthRoleMappers.kt`
+  - `app/src/main/java/com/internalexam/data/network/ApiClient.kt`
+  - `app/src/main/java/com/internalexam/data/network/AuthApi.kt`
+  - `app/src/main/java/com/internalexam/data/network/AuthModels.kt`
+  - `app/src/main/java/com/internalexam/model/mock/MockData.kt`
+  - `app/src/main/java/com/internalexam/monitor/AppLifecycleMonitor.kt`
+  - `app/src/main/java/com/internalexam/monitor/NetworkMonitor.kt`
+  - `app/src/main/java/com/internalexam/monitor/ProctoringEventBuffer.kt`
+  - `app/src/main/java/com/internalexam/navigation/InternalExamApp.kt`
+  - `app/src/main/java/com/internalexam/ui/admin/AdminComponents.kt`
+  - `app/src/main/java/com/internalexam/ui/admin/AdminScreens.kt`
+  - `app/src/main/java/com/internalexam/ui/admin/AdminUtils.kt`
+  - `app/src/main/java/com/internalexam/ui/auth/AuthViewModel.kt`
+  - `app/src/main/java/com/internalexam/ui/profile/ProfileScreen.kt`
+  - `app/src/main/java/com/internalexam/ui/student/StudentScreens.kt`
+  - `app/src/main/java/com/internalexam/ui/teacher/TeacherScreens.kt`
+  - `app/src/main/java/com/internalexam/ui/teacher/TeacherViewModels.kt`
+
+#### 3. Kiểm thử & Đảm bảo chất lượng:
+- Unit test (`ClientSecurityBufferAndRoleTest`, `KeystoreCryptoManagerTest`, `SessionManagerAndAuthenticatorTest`): 10/10 PASS.
+- Android build (`./gradlew.bat test assembleDebug`): BUILD SUCCESSFUL.
