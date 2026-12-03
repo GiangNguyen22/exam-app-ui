@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -75,13 +76,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.internalexam.data.AppConstants
 import com.internalexam.data.ExamAttemptStore
 import com.internalexam.data.SessionManager
 import com.internalexam.data.network.ApiClient
@@ -92,6 +99,9 @@ import com.internalexam.model.mock.NetworkState
 import com.internalexam.monitor.AppLifecycleMonitor
 import com.internalexam.monitor.NetworkMonitor
 import com.internalexam.monitor.ProctoringEventBuffer
+import com.internalexam.monitor.ScreenCaptureManager
+import com.internalexam.monitor.SecurityEventType
+import com.internalexam.monitor.findActivity
 import com.internalexam.ui.components.AppBackground
 import com.internalexam.ui.components.AvatarCircle
 import com.internalexam.ui.components.ChipText
@@ -408,9 +418,13 @@ fun StudentResultsScreen(onOpenResult: (ExamResponse) -> Unit, onBack: () -> Uni
 @Composable
 fun ExamLobbyScreen(onStart: () -> Unit, onBack: () -> Unit) {
     val exam = ExamAttemptStore.selectedExam.value
-    val canStart = exam?.isOpenNow() == true
+    val isRevoked = exam?.status.equals("REVOKED", ignoreCase = true) ||
+        exam?.releaseStatus.equals("REVOKED", ignoreCase = true) ||
+        exam?.status.equals("CANCELLED", ignoreCase = true)
+    val canStart = exam != null && !isRevoked && exam.isOpenNow()
     val lobbyStatus = when {
         exam == null -> "Chưa có đề để bắt đầu"
+        isRevoked -> "Đề thi đã bị thu hồi khẩn cấp"
         canStart -> "Có thể bắt đầu làm bài"
         exam.isNotOpenYet() -> "Chưa đến thời gian mở thi"
         else -> "Đã hết thời gian tham gia"
@@ -469,6 +483,12 @@ fun ExamTakingScreen(
     var isLoading by remember { mutableStateOf(true) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var hasAutoSubmitted by remember { mutableStateOf(false) }
+    var securityWarning by remember { mutableStateOf<String?>(null) }
+    var splitScreenWarning by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val configuration = LocalConfiguration.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
     val backendQuestions = ExamAttemptStore.backendQuestions.value
     val totalQuestions = backendQuestions.size
@@ -479,7 +499,6 @@ fun ExamTakingScreen(
     val progress = if (totalQuestions > 0) ExamAttemptStore.answeredCount.toFloat() / totalQuestions else 0f
 
     suspend fun submitBecauseTimeExpired() {
-        ProctoringEventBuffer.flush()
         val authorization = SessionManager.authorizationHeader()
         if (authorization == null) {
             loadMessage = "Hết giờ nhưng phiên đăng nhập không còn hợp lệ."
@@ -493,7 +512,9 @@ fun ExamTakingScreen(
                 ExamAttemptStore.backendExamId,
                 ExamSubmitRequest(note = note, answers = ExamAttemptStore.backendSubmitAnswers())
             )
+            ProctoringEventBuffer.flushAndClear(ExamAttemptStore.backendExamId)
             ExamAttemptStore.reset()
+            ScreenCaptureManager.clearClipboard(context)
             onAutoSubmitted()
         } catch (exception: Exception) {
             ExamAttemptStore.savePendingSubmission(ExamAttemptStore.backendExamId, note)
@@ -535,7 +556,13 @@ fun ExamTakingScreen(
                     ExamAttemptStore.setBackendQuestions(questions)
                     loadMessage = "Đã tải ${questions.size} câu hỏi."
                 } else {
-                    loadMessage = "Đề thi này chưa có câu hỏi."
+                    loadMessage = response.message.ifBlank { "Đề thi này chưa có câu hỏi." }
+                }
+            } catch (exception: HttpException) {
+                loadMessage = when (exception.code()) {
+                    409 -> "Đề thi đã bị thu hồi hoặc vi phạm tính toàn vẹn dữ liệu."
+                    403 -> "Đề thi chưa được phát hành cho lớp của bạn hoặc ngoài khung giờ thi."
+                    else -> "Không tải được câu hỏi (mã lỗi ${exception.code()})."
                 }
             } catch (exception: Exception) {
                 loadMessage = "Không tải được câu hỏi lúc này."
@@ -549,10 +576,45 @@ fun ExamTakingScreen(
 
     LaunchedEffect(ExamAttemptStore.backendExamId) {
         AppLifecycleMonitor.start(ExamAttemptStore.backendExamId)
+        ScreenCaptureManager.clearClipboard(context)
     }
 
-    DisposableEffect(Unit) {
-        onDispose { AppLifecycleMonitor.stop() }
+    LaunchedEffect(configuration) {
+        val inSplitScreen = ScreenCaptureManager.isInSplitScreenOrMultiWindow(activity)
+        if (inSplitScreen && !splitScreenWarning) {
+            ProctoringEventBuffer.push(
+                SecurityEventType.SPLIT_SCREEN_DETECTED,
+                "Phát hiện chia đôi màn hình (${configuration.screenWidthDp}x${configuration.screenHeightDp}dp)"
+            )
+            securityWarning = AppConstants.MSG_SPLIT_SCREEN_WARNING
+        }
+        splitScreenWarning = inSplitScreen
+    }
+
+    DisposableEffect(activity, lifecycleOwner) {
+        ScreenCaptureManager.enforceFlagSecure(activity)
+        ScreenCaptureManager.registerScreenCaptureDetection(activity) {
+            securityWarning = AppConstants.MSG_SCREENSHOT_WARNING
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_PAUSE) {
+                ScreenCaptureManager.clearClipboard(context)
+                if (ScreenCaptureManager.isInSplitScreenOrMultiWindow(activity)) {
+                    if (!splitScreenWarning) {
+                        ProctoringEventBuffer.push(SecurityEventType.SPLIT_SCREEN_DETECTED)
+                    }
+                    splitScreenWarning = true
+                    securityWarning = AppConstants.MSG_SPLIT_SCREEN_WARNING
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            ScreenCaptureManager.unregisterScreenCaptureDetection(activity)
+            ScreenCaptureManager.clearClipboard(context)
+            AppLifecycleMonitor.stop()
+        }
     }
 
     BackHandler(enabled = !showExitConfirm) { showExitConfirm = true }
@@ -589,14 +651,18 @@ fun ExamTakingScreen(
 
         if (!NetworkMonitor.isOnline.value) {
             Spacer(Modifier.height(6.dp))
-            InfoBanner("Mất kết nối mạng. Đáp án vẫn được lưu trên thiết bị.", AppRed, Icons.Default.WifiOff)
+            InfoBanner("Mất kết nối mạng. Đáp án vẫn được lưu trên thiết bị (được mã hóa).", AppRed, Icons.Default.WifiOff)
+        }
+        if (securityWarning != null) {
+            Spacer(Modifier.height(6.dp))
+            InfoBanner(securityWarning.orEmpty(), AppRed, Icons.Default.Warning)
         }
 
         Spacer(Modifier.height(10.dp))
         StyledProgress(progress, AppIndigo)
         Spacer(Modifier.height(14.dp))
         if (loadMessage != null) {
-            Text(loadMessage.orEmpty(), color = AppMint, style = MaterialTheme.typography.bodyMedium)
+            Text(loadMessage.orEmpty(), color = if (totalQuestions > 0) AppMint else AppRed, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(8.dp))
         }
 
@@ -610,94 +676,96 @@ fun ExamTakingScreen(
             } else if (totalQuestions == 0) {
                 InfoBanner("Đề thi này chưa có câu hỏi.", AppAmber, Icons.Default.Info)
             } else {
-                AnimatedContent(
-                    targetState = safeIndex,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "QuestionTransition"
-                ) { questionIndex ->
-                    val question = backendQuestions[questionIndex]
-                    Card(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = AppSurface),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, AppCardBorder, MaterialTheme.shapes.large)
-                    ) {
-                        Column(Modifier.padding(18.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                val displayOrder = question.orderIndex?.takeIf { it > 0 } ?: (questionIndex + 1)
-                                ChipText("Câu $displayOrder / ${backendQuestions.size}", AppIndigo)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Save, null, tint = AppMint, modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(savedStatusText(ExamAttemptStore.savedAt(question.questionId)), color = AppMint, style = MaterialTheme.typography.labelSmall)
+                DisableSelection {
+                    AnimatedContent(
+                        targetState = safeIndex,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "QuestionTransition"
+                    ) { questionIndex ->
+                        val question = backendQuestions[questionIndex]
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = AppSurface),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, AppCardBorder, MaterialTheme.shapes.large)
+                        ) {
+                            Column(Modifier.padding(18.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    val displayOrder = question.orderIndex?.takeIf { it > 0 } ?: (questionIndex + 1)
+                                    ChipText("Câu $displayOrder / ${backendQuestions.size}", AppIndigo)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Save, null, tint = AppMint, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(savedStatusText(ExamAttemptStore.savedAt(question.questionId)), color = AppMint, style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
-                            }
-                            Spacer(Modifier.height(14.dp))
-                            Text(question.content, style = MaterialTheme.typography.titleLarge)
-                            if (question.imageUrl != null) {
-                                Spacer(Modifier.height(12.dp))
-                                AsyncImage(
-                                    model = if (question.imageUrl.orEmpty().startsWith("http")) question.imageUrl else "http://192.168.119.146:8080${question.imageUrl}",
-                                    contentDescription = null,
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = 250.dp).clip(MaterialTheme.shapes.medium),
-                                    contentScale = ContentScale.Fit
-                                )
-                            }
-                            Spacer(Modifier.height(16.dp))
+                                Spacer(Modifier.height(14.dp))
+                                Text(question.content, style = MaterialTheme.typography.titleLarge)
+                                if (question.imageUrl != null) {
+                                    Spacer(Modifier.height(12.dp))
+                                    AsyncImage(
+                                        model = ApiClient.resolveMediaUrl(question.imageUrl),
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxWidth().heightIn(max = 250.dp).clip(MaterialTheme.shapes.medium),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                }
+                                Spacer(Modifier.height(16.dp))
 
-                            if (question.type == "FILL_BLANK") {
-                                OutlinedTextField(
-                                    value = ExamAttemptStore.fillAnswer(question.questionId),
-                                    onValueChange = { ExamAttemptStore.setFillAnswer(question.questionId, it) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Câu trả lời của bạn") },
-                                    shape = MaterialTheme.shapes.medium
-                                )
-                            } else {
-                                question.answers.orEmpty().forEachIndexed { answerIndex, answer ->
-                                    val selected = ExamAttemptStore.selectedAnswerIds(question.questionId).contains(answer.id.toString())
-                                    val borderColor = if (selected) AppIndigo else AppCardBorder
-                                    val bgColor = if (selected) AppIndigo.copy(alpha = 0.06f) else Color.Transparent
+                                if (question.type == "FILL_BLANK") {
+                                    OutlinedTextField(
+                                        value = ExamAttemptStore.fillAnswer(question.questionId),
+                                        onValueChange = { ExamAttemptStore.setFillAnswer(question.questionId, it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Câu trả lời của bạn") },
+                                        shape = MaterialTheme.shapes.medium
+                                    )
+                                } else {
+                                    question.answers.orEmpty().forEachIndexed { answerIndex, answer ->
+                                        val selected = ExamAttemptStore.selectedAnswerIds(question.questionId).contains(answer.id.toString())
+                                        val borderColor = if (selected) AppIndigo else AppCardBorder
+                                        val bgColor = if (selected) AppIndigo.copy(alpha = 0.06f) else Color.Transparent
 
-                                    Surface(
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            ExamAttemptStore.selectBackendAnswer(question.questionId, answer.id, question.type)
-                                        },
-                                        shape = MaterialTheme.shapes.medium,
-                                        color = bgColor,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 4.dp)
-                                            .border(1.5.dp, borderColor, MaterialTheme.shapes.medium)
-                                    ) {
-                                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            if (question.type == "MULTI") {
-                                                Checkbox(
-                                                    selected,
-                                                    {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        ExamAttemptStore.selectBackendAnswer(question.questionId, answer.id, question.type)
-                                                    },
-                                                    colors = CheckboxDefaults.colors(checkedColor = AppIndigo)
-                                                )
-                                            } else {
-                                                RadioButton(
-                                                    selected,
-                                                    {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        ExamAttemptStore.selectBackendAnswer(question.questionId, answer.id, question.type)
-                                                    },
-                                                    colors = RadioButtonDefaults.colors(selectedColor = AppIndigo)
+                                        Surface(
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                ExamAttemptStore.selectBackendAnswer(question.questionId, answer.id, question.type)
+                                            },
+                                            shape = MaterialTheme.shapes.medium,
+                                            color = bgColor,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 4.dp)
+                                                .border(1.5.dp, borderColor, MaterialTheme.shapes.medium)
+                                        ) {
+                                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                if (question.type == "MULTI") {
+                                                    Checkbox(
+                                                        selected,
+                                                        {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            ExamAttemptStore.selectBackendAnswer(question.questionId, answer.id, question.type)
+                                                        },
+                                                        colors = CheckboxDefaults.colors(checkedColor = AppIndigo)
+                                                    )
+                                                } else {
+                                                    RadioButton(
+                                                        selected,
+                                                        {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            ExamAttemptStore.selectBackendAnswer(question.questionId, answer.id, question.type)
+                                                        },
+                                                        colors = RadioButtonDefaults.colors(selectedColor = AppIndigo)
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    "${'A' + answerIndex}. ${answer.content}",
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                    color = if (selected) AppIndigo else AppText
                                                 )
                                             }
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                "${'A' + answerIndex}. ${answer.content}",
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                                color = if (selected) AppIndigo else AppText
-                                            )
                                         }
                                     }
                                 }
@@ -707,7 +775,7 @@ fun ExamTakingScreen(
                 }
 
                 Spacer(Modifier.height(10.dp))
-                InfoBanner("Vui lòng giữ ứng dụng mở trong lúc thi. Đáp án chỉ được gửi khi bạn nộp bài.", AppAmber, Icons.Default.WifiOff)
+                InfoBanner("Chế độ chống gian lận đang bật (FLAG_SECURE, khóa copy/clipboard & giám sát ứng dụng).", AppAmber, Icons.Default.Warning)
             }
         }
 
@@ -794,11 +862,11 @@ fun SubmitConfirmationScreen(onConfirm: () -> Unit, onBack: () -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var showConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     fun submit() {
-        ProctoringEventBuffer.flush()
         val authorization = SessionManager.authorizationHeader()
-        if (authorization == null) { message = "Vui lòng đăng nhập lại."; return }
+        if (authorization == null) { message = AppConstants.MSG_LOGIN_REQUIRED; return }
         scope.launch {
             loading = true; message = null
             val note = "Nộp từ ứng dụng Android với ${ExamAttemptStore.answeredCount} câu đã trả lời."
@@ -808,11 +876,14 @@ fun SubmitConfirmationScreen(onConfirm: () -> Unit, onBack: () -> Unit) {
                     ExamAttemptStore.backendExamId,
                     ExamSubmitRequest(note = note, answers = ExamAttemptStore.backendSubmitAnswers())
                 )
+                ProctoringEventBuffer.flushAndClear(ExamAttemptStore.backendExamId)
                 ExamAttemptStore.reset()
+                ScreenCaptureManager.clearClipboard(context)
                 onConfirm()
             } catch (exception: HttpException) {
                 message = when (exception.code()) {
                     404 -> "Không tìm thấy đề thi này."
+                    409 -> "Đề thi đã bị thu hồi hoặc đã hết lượt nộp bài."
                     401, 403 -> "Bạn không có quyền nộp bài thi này."
                     else -> "Chưa thể nộp bài lúc này. Bài làm đã được lưu tạm thời."
                 }
@@ -835,8 +906,10 @@ fun SubmitConfirmationScreen(onConfirm: () -> Unit, onBack: () -> Unit) {
                     pending.examId,
                     ExamSubmitRequest(note = pending.note, answers = ExamAttemptStore.backendSubmitAnswers())
                 )
+                ProctoringEventBuffer.flushAndClear(pending.examId)
                 ExamAttemptStore.clearPendingSubmission()
                 ExamAttemptStore.reset()
+                ScreenCaptureManager.clearClipboard(context)
                 onConfirm()
             } catch (exception: Exception) {
                 message = "Chưa thể kết nối. Bài làm vẫn được giữ, thử lại sau."

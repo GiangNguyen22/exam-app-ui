@@ -53,7 +53,7 @@ class AuthViewModel : ViewModel() {
                 val role = response.data?.roles.toAppRole()
 
                 if (response.success && !token.isNullOrBlank() && role != null) {
-                    SessionManager.saveSession(token, role)
+                    SessionManager.saveSession(token, response.data?.refreshToken, role)
                     _uiState.value = _uiState.value.copy(isLoading = false, userRole = role)
                     onLoginSuccess(role)
                 } else if (response.success && !token.isNullOrBlank()) {

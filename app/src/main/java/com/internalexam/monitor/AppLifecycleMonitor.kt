@@ -16,6 +16,8 @@ object AppLifecycleMonitor : DefaultLifecycleObserver {
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
     }
 
+    fun isActiveExamSession(): Boolean = isInExam
+
     fun stop(flushBuffer: Boolean = true) {
         this.isInExam = false
         this.examId = null

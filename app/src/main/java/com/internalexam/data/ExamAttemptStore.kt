@@ -1,6 +1,8 @@
 package com.internalexam.data
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import com.google.gson.Gson
@@ -9,6 +11,7 @@ import com.internalexam.data.network.ExamAnswerSubmitRequest
 import com.internalexam.data.network.ExamResponse
 import com.internalexam.data.network.ExamQuestionResponse
 import com.internalexam.data.network.QuestionResponse
+import com.internalexam.data.security.KeystoreCryptoManager
 import com.internalexam.model.mock.MockData
 import com.internalexam.model.mock.QuestionType
 
@@ -45,7 +48,8 @@ object ExamAttemptStore {
         prefsInitialized = true
     }
 
-    /** Lưu toàn bộ trạng thái bài thi vào SharedPreferences. */
+    /** Lưu toàn bộ trạng thái bài thi vào SharedPreferences dưới dạng mã hóa AES-256-GCM. */
+    @Synchronized
     fun saveState() {
         val p = prefs ?: return
         val data = ExamSavedState(
@@ -56,16 +60,24 @@ object ExamAttemptStore {
             backendExamId = backendExamId,
             selectedExam = selectedExam.value
         )
-        p.edit().putString(KEY_SAVED_STATE, gson.toJson(data)).apply()
+        val plainJson = gson.toJson(data)
+        val encrypted = AppConstants.BASE64_ENC_PREFIX + KeystoreCryptoManager.encrypt(plainJson)
+        p.edit().putString(KEY_SAVED_STATE, encrypted).apply()
     }
 
-    /** Khôi phục trạng thái bài thi từ SharedPreferences.
+    /** Khôi phục trạng thái bài thi từ SharedPreferences (hỗ trợ giải mã AES-256-GCM).
      *  Trả về true nếu khôi phục thành công. */
+    @Synchronized
     fun restoreState(): Boolean {
         val p = prefs ?: return false
-        val json = p.getString(KEY_SAVED_STATE, null) ?: return false
+        val stored = p.getString(KEY_SAVED_STATE, null) ?: return false
+        val json = decryptJson(stored) ?: return false
         val type = object : TypeToken<ExamSavedState>() {}.type
-        val data: ExamSavedState = gson.fromJson(json, type) ?: return false
+        val data: ExamSavedState = try {
+            gson.fromJson(json, type)
+        } catch (_: Exception) {
+            null
+        } ?: return false
 
         selectedAnswers.clear()
         data.selectedAnswers.forEach { (k, v) -> selectedAnswers[k.toLong()] = v.toSet() }
@@ -104,7 +116,8 @@ object ExamAttemptStore {
     fun savePendingSubmission(examId: Long, note: String) {
         val p = prefs ?: return
         val data = PendingSubmission(examId = examId, note = note)
-        p.edit().putString(KEY_PENDING_SUBMIT, gson.toJson(data)).apply()
+        val encrypted = AppConstants.BASE64_ENC_PREFIX + KeystoreCryptoManager.encrypt(gson.toJson(data))
+        p.edit().putString(KEY_PENDING_SUBMIT, encrypted).apply()
     }
 
     fun hasPendingSubmission(): Boolean {
@@ -113,13 +126,43 @@ object ExamAttemptStore {
 
     fun getPendingSubmission(): PendingSubmission? {
         val p = prefs ?: return null
-        val json = p.getString(KEY_PENDING_SUBMIT, null) ?: return null
+        val stored = p.getString(KEY_PENDING_SUBMIT, null) ?: return null
+        val json = decryptJson(stored) ?: return null
         return try { gson.fromJson(json, PendingSubmission::class.java) } catch (_: Exception) { null }
     }
 
     fun clearPendingSubmission() {
         prefs?.edit()?.remove(KEY_PENDING_SUBMIT)?.apply()
     }
+
+    private fun decryptJson(stored: String): String? {
+        return when {
+            stored.startsWith(AppConstants.BASE64_ENC_PREFIX) -> {
+                KeystoreCryptoManager.decrypt(stored.removePrefix(AppConstants.BASE64_ENC_PREFIX))
+            }
+            stored.trimStart().startsWith("{") -> stored
+            else -> KeystoreCryptoManager.decrypt(stored)
+        }
+    }
+
+    @VisibleForTesting
+    fun resetForTesting(customPrefs: SharedPreferences? = null) {
+        prefs = customPrefs
+        prefsInitialized = customPrefs != null
+        selectedAnswers.clear()
+        fillAnswers.clear()
+        answerSavedAt.clear()
+        attemptEndAtMillis = null
+        backendExamId = 1L
+        selectedExam.value = null
+        backendQuestions.value = emptyList()
+    }
+
+    @VisibleForTesting
+    fun rawSavedStatePayloadForTesting(): String? = prefs?.getString(KEY_SAVED_STATE, null)
+
+    @VisibleForTesting
+    fun rawPendingSubmitPayloadForTesting(): String? = prefs?.getString(KEY_PENDING_SUBMIT, null)
 
     fun selectExam(examId: Long, exam: ExamResponse? = null) {
         backendExamId = examId
