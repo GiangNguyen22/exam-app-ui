@@ -168,7 +168,7 @@ fun AssignRolesDialog(
     onConfirm: (List<String>) -> Unit
 ) {
     val currentRoles = remember(user) { user.roles.orEmpty().toMutableSet() }
-    val allRoles = listOf("ROLE_ADMIN", "ROLE_TEACHER", "ROLE_STUDENT")
+    val allRoles = listOf("ROLE_ADMIN", "ROLE_APPROVER", "ROLE_TEACHER", "ROLE_STUDENT")
 
     AlertDialog(
         onDismissRequest = { if (!loading) onDismiss() },
@@ -193,6 +193,7 @@ fun AssignRolesDialog(
                         Text(
                             when (role) {
                                 "ROLE_ADMIN" -> "Quản trị viên"
+                                "ROLE_APPROVER" -> "Người phê duyệt"
                                 "ROLE_TEACHER" -> "Giáo viên"
                                 "ROLE_STUDENT" -> "Học sinh"
                                 else -> role
@@ -226,29 +227,37 @@ fun RoleSelector(
     loading: Boolean,
     onToggleRole: (Role) -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Role.values().forEach { role ->
-            val isSelected = role in selectedRoles
-            Card(
-                shape = MaterialTheme.shapes.medium,
-                colors = CardDefaults.cardColors(containerColor = if (isSelected) AppIndigo else AppSurface),
-                modifier = Modifier
-                    .weight(1f)
-                    .border(1.dp, AppCardBorder, MaterialTheme.shapes.medium)
+        Role.values().toList().chunked(2).forEach { rowRoles ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TextButton(
-                    onClick = { onToggleRole(role) },
-                    enabled = !loading,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        role.label(),
-                        color = if (isSelected) AppSurface else AppText,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                    )
+                rowRoles.forEach { role ->
+                    val isSelected = role in selectedRoles
+                    Card(
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(containerColor = if (isSelected) AppIndigo else AppSurface),
+                        modifier = Modifier
+                            .weight(1f)
+                            .border(1.dp, AppCardBorder, MaterialTheme.shapes.medium)
+                    ) {
+                        TextButton(
+                            onClick = { onToggleRole(role) },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                role.label(),
+                                color = if (isSelected) AppSurface else AppText,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }

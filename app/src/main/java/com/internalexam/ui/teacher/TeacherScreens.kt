@@ -30,9 +30,12 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PostAdd
+import androidx.compose.material.icons.filled.Publish
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,11 +76,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.internalexam.data.ExamAttemptStore
+import com.internalexam.data.ExamWorkflowStatus
 import com.internalexam.data.SessionManager
 import com.internalexam.data.network.ApiClient
 import com.internalexam.data.network.ExamQuestionResponse
 import com.internalexam.data.network.ExamResponse
 import com.internalexam.data.network.QuestionResponse
+import com.internalexam.ui.approver.workflowStatusMeta
 import com.internalexam.ui.student.isExpired
 import com.internalexam.ui.student.isOpenNow
 import com.internalexam.ui.components.AppBackground
@@ -147,6 +152,7 @@ fun TeacherExamListScreen(
     onAddQuestion: (ExamResponse) -> Unit,
     onViewQuestions: (ExamResponse) -> Unit,
     onEditExam: (ExamResponse) -> Unit,
+    onReleaseExam: (ExamResponse) -> Unit = {},
     onBack: () -> Unit,
     viewModel: TeacherExamViewModel = viewModel()
 ) {
@@ -249,21 +255,24 @@ fun TeacherExamListScreen(
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.weight(1f)
                                         )
-                                        val statusText = when {
-                                            isOpenNow -> "Đang diễn ra"
-                                            !isExpired -> "Sắp diễn ra"
-                                            else -> "Đã kết thúc"
+                                        val (wfLabel, wfColor) = workflowStatusMeta(exam.status)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            exam.versionNo?.let { ChipText("v$it", AppIndigo) }
+                                            ChipText(wfLabel, wfColor)
                                         }
-                                        val statusColor = when {
-                                            isOpenNow -> AppMint
-                                            !isExpired -> AppIndigo
-                                            else -> AppMuted
-                                        }
-                                        ChipText(statusText, statusColor)
                                     }
 
                                     Spacer(Modifier.height(4.dp))
-                                    Text("Mã đề: ${exam.code} • ${exam.durationMinutes ?: 45} phút", color = AppMuted, style = MaterialTheme.typography.bodySmall)
+                                    val timeStatusText = when {
+                                        isOpenNow -> "Đang diễn ra"
+                                        !isExpired -> "Sắp diễn ra"
+                                        else -> "Đã kết thúc"
+                                    }
+                                    Text(
+                                        "Mã đề: ${exam.code} • ${exam.durationMinutes ?: 45} phút • $timeStatusText",
+                                        color = AppMuted,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
 
                                     if (!exam.startTime.isNullOrBlank()) {
                                         Spacer(Modifier.height(4.dp))
@@ -274,19 +283,73 @@ fun TeacherExamListScreen(
                                         )
                                     }
 
+                                    val isEditable = ExamWorkflowStatus.isEditable(exam.status)
+                                    val canRelease = ExamWorkflowStatus.isReleasable(exam.status)
+
                                     Spacer(Modifier.height(10.dp))
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         OutlinedButton(onClick = { onViewQuestions(exam) }) { Text("Câu hỏi") }
-                                        OutlinedButton(onClick = { examForAddOption = exam }) { Text("+ Câu hỏi") }
-                                        Button(onClick = { onEditExam(exam) }, colors = ButtonDefaults.buttonColors(containerColor = AppIndigo)) { Text("Sửa") }
-                                        OutlinedButton(
-                                            onClick = { examToDelete = exam },
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AppRed)
+                                        if (isEditable) {
+                                            OutlinedButton(onClick = { examForAddOption = exam }) { Text("+ Câu hỏi") }
+                                            Button(onClick = { onEditExam(exam) }, colors = ButtonDefaults.buttonColors(containerColor = AppIndigo)) { Text("Sửa") }
+                                        } else {
+                                            OutlinedButton(onClick = {
+                                                Toast.makeText(context, "Đề thi đã gửi duyệt hoặc đã khóa chỉnh sửa theo phiên bản.", Toast.LENGTH_SHORT).show()
+                                            }) {
+                                                Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Đã khóa")
+                                            }
+                                        }
+                                        if (isEditable) {
+                                            OutlinedButton(
+                                                onClick = { examToDelete = exam },
+                                                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppRed)
+                                            ) {
+                                                Icon(Icons.Default.Delete, contentDescription = "Xóa", modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    }
+
+                                    if (isEditable || canRelease) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Xóa", modifier = Modifier.size(16.dp))
+                                            if (isEditable) {
+                                                Button(
+                                                    onClick = {
+                                                        viewModel.submitExamForReview(exam.id) { ok, msg ->
+                                                            Toast.makeText(
+                                                                context,
+                                                                msg ?: if (ok) "Đã gửi đề thi chờ phê duyệt!" else "Gửi duyệt thất bại.",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                    },
+                                                    modifier = Modifier.weight(1f),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = AppMint)
+                                                ) {
+                                                    Icon(Icons.Default.Send, null, modifier = Modifier.size(15.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("Gửi duyệt", fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                            if (canRelease) {
+                                                Button(
+                                                    onClick = { onReleaseExam(exam) },
+                                                    modifier = Modifier.weight(1f),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = AppIndigo)
+                                                ) {
+                                                    Icon(Icons.Default.Publish, null, modifier = Modifier.size(15.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("Phát hành / Thu hồi", fontWeight = FontWeight.Bold)
+                                                }
+                                            }
                                         }
                                     }
                                 }

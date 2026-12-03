@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -72,7 +73,8 @@ fun AdminDashboardScreen(
     openUsers: () -> Unit,
     openAuditLogs: () -> Unit,
     openRolePermissions: () -> Unit,
-    openGroups: () -> Unit
+    openGroups: () -> Unit,
+    openApprovals: () -> Unit = {}
 ) {
     AppBackground {
         Row(
@@ -97,6 +99,7 @@ fun AdminDashboardScreen(
             MetricCard("Quản lý tài khoản", "Người dùng & Vai trò", "Tạo tài khoản, khóa & phân vai trò", AppBlue, Icons.Default.People, Modifier.clickable { openUsers() })
             MetricCard("Phân quyền hệ thống", "Ma trận RBAC", "Cấu hình quyền chi tiết cho từng vai trò", AppIndigo, Icons.Default.Security, Modifier.clickable { openRolePermissions() })
             MetricCard("Quản lý lớp học / Nhóm", "Nhóm học sinh", "Tạo lớp, thêm học sinh vào danh sách", AppMint, Icons.Default.Groups, Modifier.clickable { openGroups() })
+            MetricCard("Phê duyệt đề thi", "Kiểm duyệt đề", "Xem hàng chờ duyệt & xác minh HMAC", AppIndigo, Icons.Default.VerifiedUser, Modifier.clickable { openApprovals() })
             MetricCard("Nhật ký audit", "Nhật ký truy cập", "Lịch sử thao tác & sự kiện hệ thống", AppAmber, Icons.Default.History, Modifier.clickable { openAuditLogs() })
         }
         Spacer(Modifier.height(ScreenBottomPadding))

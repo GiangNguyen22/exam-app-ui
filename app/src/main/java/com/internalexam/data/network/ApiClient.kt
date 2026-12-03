@@ -11,6 +11,19 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 object ApiClient {
+    @Volatile
+    private var activeBaseUrl: String = BuildConfig.API_BASE_URL.let {
+        if (it.endsWith("/")) it else "$it/"
+    }
+
+    fun resolveMediaUrl(path: String?): String? {
+        if (path.isNullOrBlank()) return null
+        if (path.startsWith("http://") || path.startsWith("https://")) return path
+        val trimmedBase = activeBaseUrl.trimEnd('/')
+        val normalizedPath = if (path.startsWith("/")) path else "/$path"
+        return "$trimmedBase$normalizedPath"
+    }
+
     private fun getTargetBaseUrls(): List<String> {
         val configuredUrl = BuildConfig.API_BASE_URL.let {
             if (it.endsWith("/")) it else "$it/"
@@ -261,12 +274,70 @@ object ApiClient {
     suspend fun explainAnswer(authorization: String, request: AiExplainRequest): ApiResponse<AiExplainResponse> {
         return callBackend(aiHttpClient) { it.explainAnswer(authorization, request) }
     }
+
+    suspend fun submitExamForReview(authorization: String, examId: Long): ApiResponse<ExamResponse> {
+        return callBackend { it.submitExamForReview(authorization, examId) }
+    }
+
+    suspend fun getExamVersions(authorization: String, examId: Long): ApiResponse<List<ExamVersionResponse>> {
+        return callBackend { it.getExamVersions(authorization, examId) }
+    }
+
+    suspend fun getPendingApprovals(authorization: String): ApiResponse<List<ExamResponse>> {
+        return callBackend { it.getPendingApprovals(authorization) }
+    }
+
+    suspend fun getExamReviewDetail(authorization: String, examId: Long): ApiResponse<ExamReviewDetailResponse> {
+        return callBackend { it.getExamReviewDetail(authorization, examId) }
+    }
+
+    suspend fun getApprovalHistory(authorization: String, examId: Long): ApiResponse<List<ExamApprovalResponse>> {
+        return callBackend { it.getApprovalHistory(authorization, examId) }
+    }
+
+    suspend fun startExamReview(authorization: String, examId: Long, comment: String? = null): ApiResponse<ExamApprovalResponse> {
+        return callBackend { it.startExamReview(authorization, examId, ExamApprovalRequest(comment)) }
+    }
+
+    suspend fun approveExam(authorization: String, examId: Long, comment: String? = null): ApiResponse<ExamApprovalResponse> {
+        return callBackend { it.approveExam(authorization, examId, ExamApprovalRequest(comment)) }
+    }
+
+    suspend fun rejectExam(authorization: String, examId: Long, comment: String): ApiResponse<ExamApprovalResponse> {
+        return callBackend { it.rejectExam(authorization, examId, ExamApprovalRequest(comment)) }
+    }
+
+    suspend fun requestExamChanges(authorization: String, examId: Long, comment: String): ApiResponse<ExamApprovalResponse> {
+        return callBackend { it.requestExamChanges(authorization, examId, ExamApprovalRequest(comment)) }
+    }
+
+    suspend fun verifyExamIntegrity(authorization: String, examId: Long): ApiResponse<ExamIntegrityVerifyResponse> {
+        return callBackend { it.verifyExamIntegrity(authorization, examId) }
+    }
+
+    suspend fun releaseExam(authorization: String, examId: Long, request: ExamReleaseRequest): ApiResponse<List<ExamReleaseResponse>> {
+        return callBackend { it.releaseExam(authorization, examId, request) }
+    }
+
+    suspend fun getExamReleases(authorization: String, examId: Long): ApiResponse<List<ExamReleaseResponse>> {
+        return callBackend { it.getExamReleases(authorization, examId) }
+    }
+
+    suspend fun revokeRelease(authorization: String, releaseId: Long, reason: String): ApiResponse<ExamReleaseResponse> {
+        return callBackend { it.revokeRelease(authorization, releaseId, ExamRevokeRequest(reason)) }
+    }
+
+    suspend fun revokeExamReleases(authorization: String, examId: Long, reason: String): ApiResponse<List<ExamReleaseResponse>> {
+        return callBackend { it.revokeExamReleases(authorization, examId, ExamRevokeRequest(reason)) }
+    }
     private suspend fun <T> callBackend(client: OkHttpClient = httpClient, block: suspend (AuthApi) -> T): T {
         var lastException: IOException? = null
 
         for (baseUrl in getTargetBaseUrls()) {
             try {
-                return block(createAuthApi(baseUrl, client))
+                val result = block(createAuthApi(baseUrl, client))
+                activeBaseUrl = baseUrl
+                return result
             } catch (exception: IOException) {
                 lastException = exception
             }

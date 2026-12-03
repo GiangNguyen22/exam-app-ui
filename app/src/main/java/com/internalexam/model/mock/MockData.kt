@@ -1,6 +1,14 @@
 package com.internalexam.model.mock
 
-enum class Role { ADMIN, TEACHER, STUDENT }
+import com.internalexam.data.network.AnswerOptionResponse
+import com.internalexam.data.network.ExamApprovalResponse
+import com.internalexam.data.network.ExamQuestionResponse
+import com.internalexam.data.network.ExamReleaseResponse
+import com.internalexam.data.network.ExamResponse
+import com.internalexam.data.network.ExamReviewDetailResponse
+import com.internalexam.data.network.ExamVersionResponse
+
+enum class Role { ADMIN, TEACHER, STUDENT, APPROVER }
 enum class NetworkState { ONLINE, OFFLINE, SYNCING, SYNCED }
 enum class QuestionType { SINGLE, MULTI, TRUE_FALSE, FILL_BLANK }
 enum class Difficulty { EASY, MEDIUM, HARD }
@@ -54,5 +62,124 @@ object MockData {
         AuditLog("10:32", "SV2026002", "LOST_CONNECTION"),
         AuditLog("10:33", "SV2026003", "SCREENSHOT"),
         AuditLog("10:35", "SV2026001", "FOCUS_LOST")
+    )
+
+    val pendingApprovalExams = listOf(
+        ExamResponse(
+            id = 101L,
+            code = "SEC-MID-2026",
+            title = "Kiểm tra An toàn thông tin nội bộ",
+            durationMinutes = 45,
+            scorePerQuestion = "1.0",
+            startTime = "2026-12-10T08:00:00",
+            endTime = "2026-12-10T10:00:00",
+            shuffleQuestions = true,
+            shuffleAnswers = true,
+            status = "SUBMITTED",
+            versionNo = 1,
+            totalQuestions = 2
+        ),
+        ExamResponse(
+            id = 102L,
+            code = "KOTLIN-FIN-2026",
+            title = "Đánh giá năng lực Kotlin & Compose",
+            durationMinutes = 60,
+            scorePerQuestion = "0.5",
+            startTime = "2026-12-12T13:30:00",
+            endTime = "2026-12-12T15:30:00",
+            shuffleQuestions = true,
+            shuffleAnswers = false,
+            status = "IN_REVIEW",
+            versionNo = 2,
+            totalQuestions = 2
+        )
+    )
+
+    fun mockReviewDetail(examId: Long): ExamReviewDetailResponse {
+        val exam = pendingApprovalExams.firstOrNull { it.id == examId } ?: pendingApprovalExams.first()
+        return ExamReviewDetailResponse(
+            exam = exam,
+            questions = listOf(
+                ExamQuestionResponse(
+                    examQuestionId = 1L,
+                    questionId = 1001L,
+                    orderIndex = 1,
+                    score = "1.0",
+                    subjectId = 1L,
+                    topicId = 1L,
+                    content = "Thuật toán nào được sử dụng để mã hóa bộ đệm ngoại tuyến trong ứng dụng thi?",
+                    imageUrl = null,
+                    type = "SINGLE_CHOICE",
+                    difficulty = "MEDIUM",
+                    answers = listOf(
+                        AnswerOptionResponse(1L, "AES-256-GCM với Android Keystore", true, "AES-256-GCM đảm bảo bảo mật và toàn vẹn dữ liệu."),
+                        AnswerOptionResponse(2L, "Base64 thuần", false, null),
+                        AnswerOptionResponse(3L, "MD5", false, null)
+                    )
+                ),
+                ExamQuestionResponse(
+                    examQuestionId = 2L,
+                    questionId = 1002L,
+                    orderIndex = 2,
+                    score = "1.0",
+                    subjectId = 1L,
+                    topicId = 2L,
+                    content = "Trạng thái nào cho phép giáo viên phát hành đề thi cho lớp?",
+                    imageUrl = null,
+                    type = "SINGLE_CHOICE",
+                    difficulty = "EASY",
+                    answers = listOf(
+                        AnswerOptionResponse(4L, "APPROVED", true, "Chỉ đề thi đã được Approver phê duyệt mới được phát hành."),
+                        AnswerOptionResponse(5L, "DRAFT", false, null),
+                        AnswerOptionResponse(6L, "REJECTED", false, null)
+                    )
+                )
+            ),
+            versions = listOf(
+                ExamVersionResponse(
+                    id = 1L,
+                    examId = exam.id,
+                    versionNo = exam.versionNo ?: 1,
+                    status = exam.status ?: "SUBMITTED",
+                    notes = "Bản nháp đã gửi duyệt",
+                    integrityTag = "HMAC-SHA256-OFFLINE-PREVIEW",
+                    createdAt = "2026-12-03T09:00:00"
+                )
+            ),
+            approvals = listOf(
+                ExamApprovalResponse(
+                    id = 1L,
+                    examId = exam.id,
+                    examVersionId = 1L,
+                    versionNo = exam.versionNo ?: 1,
+                    approverUsername = "approver01",
+                    approverFullName = "Cán bộ kiểm duyệt đề",
+                    decision = "STARTED_REVIEW",
+                    comment = "Đang rà soát nội dung và tính toàn vẹn đề thi",
+                    decidedAt = "2026-12-03T09:15:00",
+                    examStatus = exam.status
+                )
+            ),
+            integritySigned = true
+        )
+    }
+
+    fun mockExamReleases(examId: Long): List<ExamReleaseResponse> = listOf(
+        ExamReleaseResponse(
+            id = 501L,
+            examId = examId,
+            examCode = "SEC-MID-2026",
+            examTitle = "Đề thi mẫu chế độ Offline",
+            examVersionId = 1L,
+            versionNo = 1,
+            groupId = 1L,
+            groupName = "Lớp ATTT-K66",
+            startTime = "2026-12-10T08:00:00",
+            endTime = "2026-12-10T10:00:00",
+            status = "ACTIVE",
+            releasedByUsername = "teacher01",
+            releasedByFullName = "Giáo viên bộ môn",
+            releasedAt = "2026-12-03T10:00:00"
+        )
     )
 }

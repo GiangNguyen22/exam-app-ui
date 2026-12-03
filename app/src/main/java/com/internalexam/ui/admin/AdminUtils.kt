@@ -15,6 +15,7 @@ data class AdminAction(
 fun Role.label(): String {
     return when (this) {
         Role.ADMIN -> "Quản trị viên"
+        Role.APPROVER -> "Người phê duyệt"
         Role.TEACHER -> "Giáo viên"
         Role.STUDENT -> "Học sinh"
     }
@@ -23,6 +24,7 @@ fun Role.label(): String {
 fun RoleResponse.displayRoleName(): String {
     return when (name) {
         "ROLE_ADMIN", "ADMIN" -> "Quản trị viên"
+        "ROLE_APPROVER", "APPROVER" -> "Người phê duyệt"
         "ROLE_TEACHER", "TEACHER" -> "Giáo viên"
         "ROLE_STUDENT", "STUDENT" -> "Học sinh"
         else -> name

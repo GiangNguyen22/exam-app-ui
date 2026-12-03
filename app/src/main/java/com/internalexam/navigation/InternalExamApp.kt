@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QuestionAnswer
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -43,6 +44,8 @@ import com.internalexam.ui.admin.RolePermissionScreen
 import com.internalexam.ui.admin.UserManagementScreen
 import com.internalexam.ui.admin.GroupListScreen
 import com.internalexam.ui.admin.GroupDetailScreen
+import com.internalexam.ui.approver.ApproverDashboardScreen
+import com.internalexam.ui.approver.ApproverExamReviewScreen
 import com.internalexam.ui.auth.LoginScreen
 import com.internalexam.ui.auth.SplashScreen
 import com.internalexam.ui.profile.ProfileScreen
@@ -63,6 +66,7 @@ import com.internalexam.ui.teacher.ExamQuestionListScreen
 import com.internalexam.ui.teacher.TeacherExamListScreen
 import com.internalexam.ui.teacher.LiveMonitoringScreen
 import com.internalexam.ui.teacher.QuestionBankScreen
+import com.internalexam.ui.teacher.ReleaseExamScreen
 import com.internalexam.ui.teacher.ReportDashboardScreen
 import com.internalexam.ui.teacher.TeacherDashboardScreen
 import com.internalexam.ui.theme.AppBg
@@ -90,9 +94,12 @@ object Routes {
     const val TeacherExams = "teacher/exams"
     const val CreateExam = "teacher/exams/create"
     const val EditExam = "teacher/exams/edit"
+    const val ReleaseExam = "teacher/exams/release"
     const val GenerateExam = "teacher/exams/generate"
     const val Monitor = "teacher/monitor"
     const val Reports = "teacher/reports"
+    const val ApproverDashboard = "approver/dashboard"
+    const val ApproverReview = "approver/review/{examId}"
     const val AdminDashboard = "admin/dashboard"
     const val Users = "admin/users"
     const val RolePermissions = "admin/role-permissions"
@@ -262,6 +269,10 @@ fun InternalExamApp() {
                         ExamAttemptStore.selectExam(exam.id, exam)
                         nav.navigate(Routes.EditExam)
                     },
+                    onReleaseExam = { exam ->
+                        ExamAttemptStore.selectExam(exam.id, exam)
+                        nav.navigate(Routes.ReleaseExam)
+                    },
                     onBack = { nav.popBackStack() }
                 )
             }
@@ -278,15 +289,31 @@ fun InternalExamApp() {
             composable(Routes.EditQuestion) { EditQuestionScreen { nav.popBackStack() } }
             composable(Routes.CreateExam) { CreateExamScreen({ nav.navigate(Routes.GenerateExam) }, { nav.popBackStack() }) }
             composable(Routes.EditExam) { EditExamScreen { nav.popBackStack() } }
+            composable(Routes.ReleaseExam) { ReleaseExamScreen { nav.popBackStack() } }
             composable(Routes.GenerateExam) { AutoGenerateExamScreen { nav.popBackStack() } }
             composable(Routes.Monitor) { LiveMonitoringScreen { nav.popBackStack() } }
             composable(Routes.Reports) { ReportDashboardScreen { nav.popBackStack() } }
+            composable(Routes.ApproverDashboard) {
+                ApproverDashboardScreen(
+                    onReviewExam = { exam -> nav.navigate("approver/review/${exam.id}") },
+                    onBack = if (SessionManager.currentRole == Role.ADMIN) {
+                        { nav.popBackStack() }
+                    } else {
+                        null
+                    }
+                )
+            }
+            composable(Routes.ApproverReview) { backStackEntry ->
+                val examId = backStackEntry.arguments?.getString("examId")?.toLongOrNull() ?: return@composable
+                ApproverExamReviewScreen(examId = examId, onBack = { nav.popBackStack() })
+            }
             composable(Routes.AdminDashboard) {
                 AdminDashboardScreen(
                     openUsers = { nav.navigate(Routes.Users) },
                     openAuditLogs = { nav.navigate(Routes.AuditLogs) },
                     openRolePermissions = { nav.navigate(Routes.RolePermissions) },
-                    openGroups = { nav.navigate(Routes.Groups) }
+                    openGroups = { nav.navigate(Routes.Groups) },
+                    openApprovals = { nav.navigate(Routes.ApproverDashboard) }
                 )
             }
             composable(Routes.Users) { UserManagementScreen { nav.popBackStack() } }
@@ -303,6 +330,7 @@ fun InternalExamApp() {
 
 private fun Role.startRoute(): String = when (this) {
     Role.ADMIN -> Routes.AdminDashboard
+    Role.APPROVER -> Routes.ApproverDashboard
     Role.TEACHER -> Routes.TeacherDashboard
     Role.STUDENT -> Routes.StudentHome
 }
@@ -312,6 +340,7 @@ private fun RoleBottomBar(nav: NavHostController, current: String) {
     val activeRole = when {
         current.startsWith("student") -> Role.STUDENT
         current.startsWith("teacher") -> Role.TEACHER
+        current.startsWith("approver") -> Role.APPROVER
         current.startsWith("admin") -> Role.ADMIN
         current == Routes.Profile -> SessionManager.currentRole
         else -> null
@@ -330,6 +359,10 @@ private fun RoleBottomBar(nav: NavHostController, current: String) {
             NavItem("C\u00e2u h\u1ecfi", Routes.Questions, Icons.Default.QuestionAnswer),
             NavItem("\u0110\u1ec1 thi", Routes.TeacherExams, Icons.Default.Quiz),
             NavItem("H\u1ed3 s\u01a1", Routes.Profile, Icons.Default.Person)
+        )
+        Role.APPROVER -> listOf(
+            NavItem("Kiểm duyệt", Routes.ApproverDashboard, Icons.Default.VerifiedUser),
+            NavItem("Hồ sơ", Routes.Profile, Icons.Default.Person)
         )
         Role.ADMIN -> listOf(
             NavItem("Tổng quan", Routes.AdminDashboard, Icons.Default.Dashboard),

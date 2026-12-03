@@ -2,8 +2,11 @@ package com.internalexam.ui.teacher
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.internalexam.data.AppConstants
 import com.internalexam.data.SessionManager
 import com.internalexam.data.network.ApiClient
+import com.internalexam.data.network.ExamReleaseRequest
+import com.internalexam.data.network.ExamReleaseResponse
 import com.internalexam.data.network.ExamReportResponse
 import com.internalexam.data.network.ExamResponse
 import com.internalexam.data.network.ProctoringEventResponse
@@ -12,12 +15,15 @@ import com.internalexam.data.network.QuestionResponse
 import com.internalexam.data.network.StudentGroupResponse
 import com.internalexam.data.network.SubjectResponse
 import com.internalexam.data.network.TopicResponse
+import com.internalexam.model.mock.MockData
 import com.internalexam.ui.exam.UiState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
+import java.io.IOException
 
 class TeacherExamViewModel : ViewModel() {
 
@@ -29,6 +35,9 @@ class TeacherExamViewModel : ViewModel() {
 
     private val _groupsState = MutableStateFlow<List<StudentGroupResponse>>(emptyList())
     val groupsState: StateFlow<List<StudentGroupResponse>> = _groupsState.asStateFlow()
+
+    private val _releasesState = MutableStateFlow<UiState<List<ExamReleaseResponse>>>(UiState.Loading)
+    val releasesState: StateFlow<UiState<List<ExamReleaseResponse>>> = _releasesState.asStateFlow()
 
     fun loadExams() {
         viewModelScope.launch {
@@ -120,6 +129,153 @@ class TeacherExamViewModel : ViewModel() {
                 }
             } catch (e: Exception) {
                 onComplete(false, "Lỗi kết nối: ${e.localizedMessage}")
+            }
+        }
+    }
+
+    fun submitExamForReview(examId: Long, onComplete: (Boolean, String?) -> Unit) {
+        viewModelScope.launch {
+            val auth = SessionManager.authorizationHeader()
+            if (auth == null) {
+                onComplete(false, "Vui lòng đăng nhập lại.")
+                return@launch
+            }
+            try {
+                val res = ApiClient.submitExamForReview(auth, examId)
+                if (res.success && res.data != null) {
+                    loadExams()
+                    onComplete(true, res.message.ifBlank { "Đã gửi đề thi chờ phê duyệt." })
+                } else {
+                    onComplete(false, res.message.ifBlank { "Không thể gửi đề thi đi duyệt." })
+                }
+            } catch (_: IOException) {
+                onComplete(false, "Không có kết nối máy chủ để gửi duyệt đề thi.")
+            } catch (e: HttpException) {
+                onComplete(false, "Không thể gửi duyệt đề thi (HTTP ${e.code()}).")
+            } catch (e: Exception) {
+                onComplete(false, "Lỗi gửi duyệt: ${e.localizedMessage ?: "Lỗi không xác định"}")
+            }
+        }
+    }
+
+    fun loadReleases(examId: Long) {
+        viewModelScope.launch {
+            _releasesState.value = UiState.Loading
+            val auth = SessionManager.authorizationHeader()
+            if (auth == null) {
+                _releasesState.value = UiState.Error("Vui lòng đăng nhập lại.")
+                return@launch
+            }
+            try {
+                val res = ApiClient.getExamReleases(auth, examId)
+                if (res.success) {
+                    _releasesState.value = UiState.Success(res.data.orEmpty())
+                } else {
+                    _releasesState.value = UiState.Error(res.message.ifBlank { "Không tải được danh sách phát hành." })
+                }
+            } catch (_: IOException) {
+                _releasesState.value = UiState.Success(MockData.mockExamReleases(examId))
+            } catch (e: Exception) {
+                _releasesState.value = UiState.Error("Lỗi tải danh sách phát hành: ${e.localizedMessage ?: "Lỗi không xác định"}")
+            }
+        }
+    }
+
+    fun releaseExam(
+        examId: Long,
+        groupIds: List<Long>,
+        startTime: String?,
+        endTime: String?,
+        onComplete: (Boolean, String?) -> Unit
+    ) {
+        if (groupIds.isEmpty()) {
+            onComplete(false, "Vui lòng chọn ít nhất một lớp / nhóm sinh viên để phát hành.")
+            return
+        }
+        viewModelScope.launch {
+            val auth = SessionManager.authorizationHeader()
+            if (auth == null) {
+                onComplete(false, "Vui lòng đăng nhập lại.")
+                return@launch
+            }
+            try {
+                val res = ApiClient.releaseExam(auth, examId, ExamReleaseRequest(groupIds, startTime, endTime))
+                if (res.success) {
+                    loadExams()
+                    loadReleases(examId)
+                    onComplete(true, res.message.ifBlank { "Phát hành đề thi thành công!" })
+                } else {
+                    onComplete(false, res.message.ifBlank { "Phát hành đề thi thất bại." })
+                }
+            } catch (_: IOException) {
+                onComplete(false, "Không thể kết nối máy chủ khi phát hành đề thi.")
+            } catch (e: HttpException) {
+                val msg = when (e.code()) {
+                    409 -> "Đề thi chưa được phê duyệt hoặc chưa ký toàn vẹn HMAC."
+                    400 -> "Khung giờ hoặc danh sách nhóm không hợp lệ."
+                    else -> "Phát hành thất bại (HTTP ${e.code()})."
+                }
+                onComplete(false, msg)
+            } catch (e: Exception) {
+                onComplete(false, "Lỗi phát hành: ${e.localizedMessage ?: "Lỗi không xác định"}")
+            }
+        }
+    }
+
+    fun revokeRelease(examId: Long, releaseId: Long, reason: String, onComplete: (Boolean, String?) -> Unit) {
+        val trimmed = reason.trim()
+        if (trimmed.length < AppConstants.MIN_REVOKE_REASON_LENGTH) {
+            onComplete(false, AppConstants.ERR_REVOKE_REASON_TOO_SHORT)
+            return
+        }
+        viewModelScope.launch {
+            val auth = SessionManager.authorizationHeader()
+            if (auth == null) {
+                onComplete(false, "Vui lòng đăng nhập lại.")
+                return@launch
+            }
+            try {
+                val res = ApiClient.revokeRelease(auth, releaseId, trimmed)
+                if (res.success) {
+                    loadExams()
+                    loadReleases(examId)
+                    onComplete(true, res.message.ifBlank { "Đã thu hồi ca phát hành." })
+                } else {
+                    onComplete(false, res.message.ifBlank { "Thu hồi ca phát hành thất bại." })
+                }
+            } catch (_: IOException) {
+                onComplete(false, "Không có kết nối máy chủ để thu hồi ca phát hành.")
+            } catch (e: Exception) {
+                onComplete(false, "Lỗi thu hồi: ${e.localizedMessage ?: "Lỗi không xác định"}")
+            }
+        }
+    }
+
+    fun revokeExamReleases(examId: Long, reason: String, onComplete: (Boolean, String?) -> Unit) {
+        val trimmed = reason.trim()
+        if (trimmed.length < AppConstants.MIN_REVOKE_REASON_LENGTH) {
+            onComplete(false, AppConstants.ERR_REVOKE_REASON_TOO_SHORT)
+            return
+        }
+        viewModelScope.launch {
+            val auth = SessionManager.authorizationHeader()
+            if (auth == null) {
+                onComplete(false, "Vui lòng đăng nhập lại.")
+                return@launch
+            }
+            try {
+                val res = ApiClient.revokeExamReleases(auth, examId, trimmed)
+                if (res.success) {
+                    loadExams()
+                    loadReleases(examId)
+                    onComplete(true, res.message.ifBlank { "Đã thu hồi toàn bộ phát hành của đề thi." })
+                } else {
+                    onComplete(false, res.message.ifBlank { "Thu hồi đề thi thất bại." })
+                }
+            } catch (_: IOException) {
+                onComplete(false, "Không có kết nối máy chủ để thu hồi đề thi.")
+            } catch (e: Exception) {
+                onComplete(false, "Lỗi thu hồi đề: ${e.localizedMessage ?: "Lỗi không xác định"}")
             }
         }
     }

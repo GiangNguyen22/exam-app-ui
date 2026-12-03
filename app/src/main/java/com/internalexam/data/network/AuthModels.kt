@@ -149,9 +149,14 @@ data class ExamResponse(
     val scorePerQuestion: String?,
     val startTime: String?,
     val endTime: String?,
+    val maxAttempts: Int? = null,
     val shuffleQuestions: Boolean?,
     val shuffleAnswers: Boolean?,
     val showAnswersAfterSubmit: Boolean? = false,
+    val status: String? = null,
+    val versionNo: Int? = null,
+    val releaseId: Long? = null,
+    val releaseStatus: String? = null,
     val subject: String? = null,
     val subjectName: String? = null,
     val questionCount: Int? = null,
@@ -407,4 +412,83 @@ data class AiExplainRequest(
 
 data class AiExplainResponse(
     val explanation: String
+)
+
+data class ExamApprovalRequest(
+    val comment: String? = null
+)
+
+data class ExamVersionResponse(
+    val id: Long,
+    val examId: Long,
+    val versionNo: Int,
+    val status: String,
+    val notes: String? = null,
+    val integrityTag: String? = null,
+    val createdAt: String? = null
+)
+
+data class ExamApprovalResponse(
+    val id: Long,
+    val examId: Long,
+    val examVersionId: Long? = null,
+    val versionNo: Int? = null,
+    val approverId: Long? = null,
+    val approverUsername: String? = null,
+    val approverFullName: String? = null,
+    val creatorId: Long? = null,
+    val decision: String,
+    val comment: String? = null,
+    val decidedAt: String? = null,
+    val integrityTag: String? = null,
+    val examStatus: String? = null
+)
+
+data class ExamReviewDetailResponse(
+    val exam: ExamResponse,
+    val questions: List<ExamQuestionResponse> = emptyList(),
+    val versions: List<ExamVersionResponse> = emptyList(),
+    val approvals: List<ExamApprovalResponse> = emptyList(),
+    val integritySigned: Boolean? = null
+)
+
+data class ExamIntegrityVerifyResponse(
+    val examId: Long,
+    val examVersionId: Long? = null,
+    val versionNo: Int? = null,
+    val status: String? = null,
+    val integrityTag: String? = null,
+    val valid: Boolean,
+    val verifiedAt: String? = null
+)
+
+data class ExamReleaseRequest(
+    val groupIds: List<Long>,
+    val startTime: String? = null,
+    val endTime: String? = null
+)
+
+data class ExamReleaseResponse(
+    val id: Long,
+    val examId: Long,
+    val examCode: String? = null,
+    val examTitle: String? = null,
+    val examVersionId: Long? = null,
+    val versionNo: Int? = null,
+    val groupId: Long? = null,
+    val groupName: String? = null,
+    val startTime: String? = null,
+    val endTime: String? = null,
+    val status: String,
+    val releasedByUsername: String? = null,
+    val releasedByFullName: String? = null,
+    val releasedAt: String? = null,
+    val revokedByUsername: String? = null,
+    val revokedAt: String? = null,
+    val revokeReason: String? = null,
+    val cancelledAttemptsCount: Int? = null
+)
+
+data class ExamRevokeRequest(
+    val reason: String
 )

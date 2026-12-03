@@ -305,4 +305,94 @@ interface AuthApi {
         @Body request: AiExplainRequest
     ): ApiResponse<AiExplainResponse>
 
+    @POST("api/exams/{examId}/submit-review")
+    suspend fun submitExamForReview(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long
+    ): ApiResponse<ExamResponse>
+
+    @GET("api/exams/{examId}/versions")
+    suspend fun getExamVersions(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long
+    ): ApiResponse<List<ExamVersionResponse>>
+
+    @GET("api/approvals/pending")
+    suspend fun getPendingApprovals(
+        @Header("Authorization") authorization: String
+    ): ApiResponse<List<ExamResponse>>
+
+    @GET("api/approvals/exams/{examId}")
+    suspend fun getExamReviewDetail(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long
+    ): ApiResponse<ExamReviewDetailResponse>
+
+    @GET("api/approvals/exams/{examId}/history")
+    suspend fun getApprovalHistory(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long
+    ): ApiResponse<List<ExamApprovalResponse>>
+
+    @POST("api/approvals/exams/{examId}/start-review")
+    suspend fun startExamReview(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long,
+        @Body request: ExamApprovalRequest = ExamApprovalRequest()
+    ): ApiResponse<ExamApprovalResponse>
+
+    @POST("api/approvals/exams/{examId}/approve")
+    suspend fun approveExam(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long,
+        @Body request: ExamApprovalRequest = ExamApprovalRequest()
+    ): ApiResponse<ExamApprovalResponse>
+
+    @POST("api/approvals/exams/{examId}/reject")
+    suspend fun rejectExam(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long,
+        @Body request: ExamApprovalRequest
+    ): ApiResponse<ExamApprovalResponse>
+
+    @POST("api/approvals/exams/{examId}/request-changes")
+    suspend fun requestExamChanges(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long,
+        @Body request: ExamApprovalRequest
+    ): ApiResponse<ExamApprovalResponse>
+
+    @POST("api/approvals/exams/{examId}/verify-integrity")
+    suspend fun verifyExamIntegrity(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long
+    ): ApiResponse<ExamIntegrityVerifyResponse>
+
+    @POST("api/releases/exams/{examId}")
+    suspend fun releaseExam(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long,
+        @Body request: ExamReleaseRequest
+    ): ApiResponse<List<ExamReleaseResponse>>
+
+    @GET("api/releases/exams/{examId}")
+    suspend fun getExamReleases(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long
+    ): ApiResponse<List<ExamReleaseResponse>>
+
+    @POST("api/releases/{releaseId}/revoke")
+    suspend fun revokeRelease(
+        @Header("Authorization") authorization: String,
+        @Path("releaseId") releaseId: Long,
+        @Body request: ExamRevokeRequest
+    ): ApiResponse<ExamReleaseResponse>
+
+    @POST("api/releases/exams/{examId}/revoke")
+    suspend fun revokeExamReleases(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long,
+        @Body request: ExamRevokeRequest
+    ): ApiResponse<List<ExamReleaseResponse>>
+
 }

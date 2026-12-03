@@ -10,6 +10,7 @@ fun List<String>?.toAppRole(): Role? {
 
     return when {
         "ADMIN" in normalized -> Role.ADMIN
+        "APPROVER" in normalized -> Role.APPROVER
         "TEACHER" in normalized -> Role.TEACHER
         "STUDENT" in normalized -> Role.STUDENT
         else -> null
@@ -24,6 +25,7 @@ fun UserProfileResponse.roleSet(): Set<Role> {
     return roles.orEmpty().mapNotNull { role ->
         when (role.removePrefix("ROLE_").uppercase()) {
             "ADMIN" -> Role.ADMIN
+            "APPROVER" -> Role.APPROVER
             "TEACHER" -> Role.TEACHER
             "STUDENT" -> Role.STUDENT
             else -> null
@@ -33,6 +35,7 @@ fun UserProfileResponse.roleSet(): Set<Role> {
 
 fun Role.backendName(): String = when (this) {
     Role.ADMIN -> "ADMIN"
+    Role.APPROVER -> "APPROVER"
     Role.TEACHER -> "TEACHER"
     Role.STUDENT -> "STUDENT"
 }

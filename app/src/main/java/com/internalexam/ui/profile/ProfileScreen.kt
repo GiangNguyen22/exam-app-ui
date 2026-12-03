@@ -133,6 +133,7 @@ private fun ProfileField(icon: ImageVector, label: String, value: String?) {
 private fun String.normalizeLabel(): String {
     return when (this.uppercase()) {
         "ROLE_ADMIN", "ADMIN" -> "Quản trị viên"
+        "ROLE_APPROVER", "APPROVER" -> "Người phê duyệt"
         "ROLE_TEACHER", "TEACHER" -> "Giáo viên"
         "ROLE_STUDENT", "STUDENT" -> "Học sinh"
         "ACTIVE" -> "Đang hoạt động"
