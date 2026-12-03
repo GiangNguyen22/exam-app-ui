@@ -43,7 +43,8 @@ Mỗi bản ghi thay đổi cần bao gồm các thông tin:
 | `TASK-T5` | Quản lý phát hành theo lớp & Thu hồi đề thi khẩn cấp | Backend & Android | 2026-12-03 | **Hoàn thành** |
 | `TASK-T8` | Giao diện Approver kiểm duyệt & Teacher phát hành/thu hồi đề | Android | 2026-12-03 | **Hoàn thành** |
 | `TASK-T9` | Chống gian lận Client: ScreenCaptureCallback, xóa Clipboard, Split-Screen | Android | 2026-12-03 | **Hoàn thành** |
-| `TASK-T10`| Giám sát Live Proctoring qua WebSocket & Cảnh báo tức thì | Backend & Android | - | Chờ triển khai |
+| `TASK-T10`| Giám sát Live Proctoring qua WebSocket STOMP & Cảnh báo tức thì | Backend & Android | 2026-12-03 | **Hoàn thành** |
+| `TASK-T11, T12, T13` | Security Suite, Tài liệu kỹ thuật & Rà soát Secrets | Backend & Android | 2026-12-03 | **Hoàn thành** |
 
 ---
 
@@ -128,3 +129,20 @@ Mỗi bản ghi thay đổi cần bao gồm các thông tin:
 #### 3. Kiểm thử & Đảm bảo chất lượng:
 - Unit test (`ClientSecurityBufferAndRoleTest`, `KeystoreCryptoManagerTest`, `SessionManagerAndAuthenticatorTest`): 10/10 PASS.
 - Android build (`./gradlew.bat test assembleDebug`): BUILD SUCCESSFUL.
+
+---
+
+### [2026-12-03] Phase 6 Android: Realtime WebSocket/STOMP Proctoring Monitor, Direct Student Alerts & URL Audit
+* **Ngày thực hiện**: 2026-12-03
+* **Phạm vi tác động**: Android
+
+#### 1. Mô tả chi tiết chức năng:
+- **STOMP WebSocket Live Proctoring (`ProctoringStompClient`)**:
+  - Kết nối `ws(s)://<host>/ws-proctoring` kèm JWT Bearer trên cả HTTP Upgrade lẫn frame `CONNECT`.
+  - Màn hình `LiveMonitoringScreen` lắng nghe luồng realtime `/topic/exam/{examId}/monitor` (có đồng bộ REST dự phòng và chế độ Demo Offline), hiển thị `cheatRiskScore`, `riskLevel` (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), thanh Giả lập Sự kiện vi phạm nhanh và nút `Gửi cảnh báo` trực tiếp tới thí sinh.
+  - Màn hình `ExamTakingScreen` lắng nghe kênh `/queue/student/{studentId}/alerts` (kèm fallback `/my-alerts`) và bật hộp thoại cảnh báo ngay trên màn hình làm bài khi giáo viên gửi nhắc nhở.
+- **Rà soát Secret & IP hardcode**: Loại bỏ URL IP nội bộ hardcode cuối cùng tại `TeacherScreens.kt` (chuyển sang `ApiClient.resolveMediaUrl`), cập nhật `.gitignore` chặn `.env`, keystore và file backup `.sql`.
+
+#### 2. Danh sách file thay đổi:
+- **Tạo mới**: `app/src/main/java/com/internalexam/monitor/ProctoringStompClient.kt`
+- **Chỉnh sửa**: `ApiClient.kt`, `AuthApi.kt`, `AuthModels.kt`, `TeacherViewModels.kt`, `TeacherScreens.kt`, `StudentScreens.kt`, `.gitignore`, `ke_hoach_phat_trien.md`, `FEATURE_CHANGELOG.md`

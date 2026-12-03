@@ -177,6 +177,13 @@ Hãy bổ sung Menu Lối tắt Demo `QuickDemoFloatingMenu` vào `InternalExamA
 | :--- | :--- | :---: | :---: | :---: |
 | **TASK-01** | AI Scan OCR Đề thi (Preset Demo) | 🔴 Cao | ⭐⭐⭐⭐⭐ (Rất ấn tượng) | 3 - 4 ngày |
 | **TASK-02** | Tối ưu Làm bài Học sinh (Fast-Timer) | 🔴 Cao | ⭐⭐⭐⭐ (Rất trực quan) | 2 - 3 ngày |
-| **TASK-03** | Giám sát Realtime (Event Simulator) | 🔴 Cao | ⭐⭐⭐⭐⭐ (Gây bất ngờ lớn) | 3 ngày |
+| **TASK-03** | Giám sát Realtime STOMP `/ws-proctoring` & Event Simulator (`cheatRiskScore`) | 🔴 Cao | ⭐⭐⭐⭐⭐ (Gây bất ngờ lớn) | Đã triển khai |
 | **TASK-04** | Thống kê & Xuất PDF/Excel | 🟡 Trung bình | ⭐⭐⭐⭐ (Chuyên nghiệp) | 2 ngày |
 | **TASK-05** | Demo Quick Launcher & UI/UX | 🟢 Khá | ⭐⭐⭐⭐⭐ (Hỗ trợ demo) | 1 - 2 ngày |
+
+---
+
+## V. CẬP NHẬT KIẾN TRÚC BẢO MẬT & REALTIME PROCTORING
+- **WebSocket STOMP Realtime**: Kết nối `ProctoringStompClient` tới `/ws-proctoring` với JWT `Bearer` (hỗ trợ kênh giáo viên `/topic/exam/{examId}/monitor` và kênh cảnh báo thí sinh `/queue/student/{studentId}/alerts`).
+- **Tính điểm rủi ro gian lận (`cheatRiskScore` 0–100)**: `SCREENSHOT_ATTEMPT` (+45), `SPLIT_SCREEN_DETECTED` (+35), `APP_BACKGROUND` (+20), `CONNECTION_LOST` (+10); phân ngưỡng `LOW` / `MEDIUM` / `HIGH` / `CRITICAL`.
+- **Chống gian lận phía Client & Mã hóa cục bộ**: `FLAG_SECURE`, `ScreenCaptureCallback` (Android 14+), `DisableSelection`, làm sạch Clipboard, `AES-256-GCM` qua Android Keystore cho token, bài làm offline và hàng đợi proctoring.
