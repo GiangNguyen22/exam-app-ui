@@ -384,7 +384,9 @@ data class ProctoringEventResponse(
     val username: String?,
     val eventType: String,
     val details: String?,
-    val createdAt: String?
+    val createdAt: String?,
+    val cheatRiskScore: Int? = null,
+    val riskLevel: String? = null
 )
 
 data class ProctoringSummaryResponse(
@@ -399,7 +401,25 @@ data class StudentProctoringStatus(
     val latestDetails: String?,
     val latestEventAt: String?,
     val hasAlert: Boolean?,
-    val alertLabel: String?
+    val alertLabel: String?,
+    val cheatRiskScore: Int? = null,
+    val violationCount: Long? = null,
+    val riskLevel: String? = null
+)
+
+data class ProctorAlertRequest(
+    val message: String,
+    val severity: String = "WARNING"
+)
+
+data class ProctorAlertResponse(
+    val examId: Long,
+    val studentId: Long,
+    val studentName: String?,
+    val senderUsername: String?,
+    val message: String,
+    val severity: String?,
+    val sentAt: String?
 )
 
 data class AiExplainRequest(

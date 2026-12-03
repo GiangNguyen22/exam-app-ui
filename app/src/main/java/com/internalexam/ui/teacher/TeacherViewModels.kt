@@ -12,13 +12,17 @@ import com.internalexam.data.network.ExamReleaseRequest
 import com.internalexam.data.network.ExamReleaseResponse
 import com.internalexam.data.network.ExamReportResponse
 import com.internalexam.data.network.ExamResponse
+import com.internalexam.data.network.ProctorAlertRequest
 import com.internalexam.data.network.ProctoringEventResponse
 import com.internalexam.data.network.ProctoringSummaryResponse
 import com.internalexam.data.network.QuestionResponse
 import com.internalexam.data.network.StudentGroupResponse
+import com.internalexam.data.network.StudentProctoringStatus
 import com.internalexam.data.network.SubjectResponse
 import com.internalexam.data.network.TopicResponse
 import com.internalexam.model.mock.MockData
+import com.internalexam.monitor.ProctoringStompClient
+import com.internalexam.monitor.SecurityEventType
 import com.internalexam.ui.exam.UiState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +31,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
+
+private val sharedErrorGson = Gson()
+
+private fun parseBackendErrorMessage(e: HttpException): String? {
+    return runCatching {
+        val body = e.response()?.errorBody()?.string().orEmpty()
+        if (body.isBlank()) return@runCatching null
+        sharedErrorGson.fromJson(body, ApiResponse::class.java)?.message?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+}
 
 class TeacherExamViewModel : ViewModel() {
 
@@ -44,8 +58,6 @@ class TeacherExamViewModel : ViewModel() {
 
     private val _releasesOfflineFallback = MutableStateFlow(false)
     val releasesOfflineFallback: StateFlow<Boolean> = _releasesOfflineFallback.asStateFlow()
-
-    private val errorGson = Gson()
 
     fun loadExams() {
         viewModelScope.launch {
@@ -333,14 +345,6 @@ class TeacherExamViewModel : ViewModel() {
             ExamAttemptStore.selectExam(updated.id, updated)
         }
     }
-
-    private fun parseBackendErrorMessage(e: HttpException): String? {
-        return runCatching {
-            val body = e.response()?.errorBody()?.string().orEmpty()
-            if (body.isBlank()) return@runCatching null
-            errorGson.fromJson(body, ApiResponse::class.java)?.message?.takeIf { it.isNotBlank() }
-        }.getOrNull()
-    }
 }
 
 class QuestionBankViewModel : ViewModel() {
@@ -480,24 +484,229 @@ class LiveMonitoringViewModel : ViewModel() {
     private val _isMonitoring = MutableStateFlow(false)
     val isMonitoring: StateFlow<Boolean> = _isMonitoring.asStateFlow()
 
+    private val _isRealtimeConnected = MutableStateFlow(false)
+    val isRealtimeConnected: StateFlow<Boolean> = _isRealtimeConnected.asStateFlow()
+
+    private val _offlineDemoMode = MutableStateFlow(false)
+    val offlineDemoMode: StateFlow<Boolean> = _offlineDemoMode.asStateFlow()
+
+    private val gson = Gson()
+    private var stompClient: ProctoringStompClient? = null
+    private var simulatedEventCounter = -1L
+
     fun startMonitoring(examId: Long) {
+        stopMonitoring()
         _isMonitoring.value = true
+        val auth = SessionManager.authorizationHeader()
+        if (auth == null) {
+            loadDemoMonitoringData(examId)
+            return
+        }
+
+        val wsUrl = ProctoringStompClient.buildWsUrl(ApiClient.currentBaseUrl())
+        stompClient = ProctoringStompClient(
+            wsUrl = wsUrl,
+            authHeader = auth,
+            destination = "/topic/exam/$examId/monitor",
+            onConnected = { _isRealtimeConnected.value = true },
+            onMessagePayload = { payload ->
+                runCatching {
+                    val event = gson.fromJson(payload, ProctoringEventResponse::class.java)
+                    applyIncomingRealtimeEvent(event)
+                }
+            },
+            onDisconnected = { _isRealtimeConnected.value = false }
+        ).also { it.connect() }
+
         viewModelScope.launch {
             while (_isMonitoring.value) {
-                val auth = SessionManager.authorizationHeader() ?: break
-                runCatching {
-                    val events = ApiClient.getProctoringEvents(auth, examId).data.orEmpty()
-                    val summary = ApiClient.getProctoringSummary(auth, examId).data
+                val currentAuth = SessionManager.authorizationHeader() ?: break
+                try {
+                    val events = ApiClient.getProctoringEvents(currentAuth, examId).data.orEmpty()
+                    val summary = ApiClient.getProctoringSummary(currentAuth, examId).data
+                    _offlineDemoMode.value = false
                     _eventsState.value = events.sortedByDescending { it.createdAt.orEmpty() }
                     _summaryState.value = summary
+                } catch (_: IOException) {
+                    if (_eventsState.value.isEmpty() && _summaryState.value == null) {
+                        loadDemoMonitoringData(examId)
+                    }
+                } catch (_: Exception) {
                 }
-                delay(3000L)
+                delay(4000L)
             }
         }
     }
 
+    fun sendAlertToStudent(
+        examId: Long,
+        studentId: Long,
+        message: String,
+        severity: String = "WARNING",
+        onComplete: (Boolean, String?) -> Unit
+    ) {
+        val trimmed = message.trim()
+        if (trimmed.isEmpty()) {
+            onComplete(false, "Vui lòng nhập nội dung cảnh báo.")
+            return
+        }
+        viewModelScope.launch {
+            val auth = SessionManager.authorizationHeader()
+            if (auth == null || _offlineDemoMode.value) {
+                onComplete(true, "Đã gửi cảnh báo mô phỏng (Demo Offline) tới thí sinh #$studentId.")
+                return@launch
+            }
+            try {
+                val res = ApiClient.sendProctorAlert(
+                    auth,
+                    examId,
+                    studentId,
+                    ProctorAlertRequest(trimmed, severity)
+                )
+                if (res.success) {
+                    onComplete(true, "Đã gửi cảnh báo trực tiếp tới thí sinh.")
+                } else {
+                    onComplete(false, res.message.ifBlank { "Gửi cảnh báo thất bại." })
+                }
+            } catch (_: IOException) {
+                onComplete(false, "Mất kết nối máy chủ, không thể gửi cảnh báo realtime.")
+            } catch (e: HttpException) {
+                onComplete(false, parseBackendErrorMessage(e) ?: "Không thể gửi cảnh báo (HTTP ${e.code()}).")
+            } catch (e: Exception) {
+                onComplete(false, "Lỗi gửi cảnh báo: ${e.localizedMessage ?: "Lỗi không xác định"}")
+            }
+        }
+    }
+
+    fun simulateViolationEvent(examId: Long, type: SecurityEventType) {
+        val sampleStudent = _summaryState.value?.students.orEmpty().firstOrNull()
+        val studentId = sampleStudent?.studentId ?: 1001L
+        val studentName = sampleStudent?.studentName ?: "Nguyễn Minh Anh"
+        val username = sampleStudent?.username ?: "student1"
+        val delta = when (type) {
+            SecurityEventType.SCREENSHOT_ATTEMPT -> 45
+            SecurityEventType.SPLIT_SCREEN_DETECTED -> 35
+            SecurityEventType.APP_BACKGROUND -> 20
+            SecurityEventType.CONNECTION_LOST -> 10
+            else -> 0
+        }
+        val currentRisk = (sampleStudent?.cheatRiskScore ?: 0) + delta
+        val nextRisk = currentRisk.coerceAtMost(100)
+        val riskLevel = when {
+            nextRisk >= 75 -> "CRITICAL"
+            nextRisk >= 40 -> "HIGH"
+            nextRisk >= 20 -> "MEDIUM"
+            else -> "LOW"
+        }
+        val simulatedEvent = ProctoringEventResponse(
+            id = simulatedEventCounter--,
+            examId = examId,
+            studentId = studentId,
+            studentName = studentName,
+            username = username,
+            eventType = type.name,
+            details = "[Simulator] ${type.description}",
+            createdAt = "Vừa xong",
+            cheatRiskScore = nextRisk,
+            riskLevel = riskLevel
+        )
+        applyIncomingRealtimeEvent(simulatedEvent)
+    }
+
+    fun clearSimulatedDemo(examId: Long) {
+        loadDemoMonitoringData(examId)
+    }
+
+    private fun applyIncomingRealtimeEvent(event: ProctoringEventResponse) {
+        val mergedEvents = listOf(event) + _eventsState.value.filterNot { it.id == event.id }
+        _eventsState.value = mergedEvents
+
+        val currentStudents = _summaryState.value?.students.orEmpty().toMutableList()
+        val existingIdx = currentStudents.indexOfFirst { it.studentId == event.studentId }
+        val existing = if (existingIdx >= 0) currentStudents[existingIdx] else null
+        val score = event.cheatRiskScore ?: existing?.cheatRiskScore ?: 20
+        val updatedStatus = StudentProctoringStatus(
+            studentId = event.studentId,
+            studentName = event.studentName ?: existing?.studentName ?: "Thí sinh #${event.studentId}",
+            username = event.username ?: existing?.username,
+            latestEventType = event.eventType,
+            latestDetails = event.details,
+            latestEventAt = event.createdAt ?: "Vừa xong",
+            hasAlert = score >= 20 || event.eventType != SecurityEventType.APP_FOREGROUND.name,
+            alertLabel = SecurityEventType.fromString(event.eventType)?.description ?: event.eventType,
+            cheatRiskScore = score,
+            violationCount = (existing?.violationCount ?: 0L) + 1L,
+            riskLevel = event.riskLevel ?: existing?.riskLevel ?: "MEDIUM"
+        )
+        if (existingIdx >= 0) {
+            currentStudents[existingIdx] = updatedStatus
+        } else {
+            currentStudents.add(0, updatedStatus)
+        }
+        _summaryState.value = ProctoringSummaryResponse(
+            students = currentStudents.sortedByDescending { it.cheatRiskScore ?: 0 }
+        )
+    }
+
+    private fun loadDemoMonitoringData(examId: Long) {
+        _offlineDemoMode.value = true
+        _isRealtimeConnected.value = false
+        _summaryState.value = ProctoringSummaryResponse(
+            students = listOf(
+                StudentProctoringStatus(
+                    studentId = 1001L,
+                    studentName = "Nguyễn Minh Anh",
+                    username = "SV2026001",
+                    latestEventType = SecurityEventType.APP_BACKGROUND.name,
+                    latestDetails = "Rời ứng dụng 2 lần",
+                    latestEventAt = "Vừa xong",
+                    hasAlert = true,
+                    alertLabel = "Rời khỏi ứng dụng",
+                    cheatRiskScore = 40,
+                    violationCount = 2,
+                    riskLevel = "HIGH"
+                ),
+                StudentProctoringStatus(
+                    studentId = 1002L,
+                    studentName = "Đỗ Gia Hân",
+                    username = "SV2026002",
+                    latestEventType = SecurityEventType.CONNECTION_RESTORED.name,
+                    latestDetails = "Kết nối ổn định",
+                    latestEventAt = "1 phút trước",
+                    hasAlert = false,
+                    alertLabel = null,
+                    cheatRiskScore = 10,
+                    violationCount = 1,
+                    riskLevel = "LOW"
+                )
+            )
+        )
+        _eventsState.value = listOf(
+            ProctoringEventResponse(
+                id = -101L,
+                examId = examId,
+                studentId = 1001L,
+                studentName = "Nguyễn Minh Anh",
+                username = "SV2026001",
+                eventType = SecurityEventType.APP_BACKGROUND.name,
+                details = "[Demo] Thí sinh chuyển ra ngoài ứng dụng",
+                createdAt = "Vừa xong",
+                cheatRiskScore = 40,
+                riskLevel = "HIGH"
+            )
+        )
+    }
+
     fun stopMonitoring() {
         _isMonitoring.value = false
+        _isRealtimeConnected.value = false
+        stompClient?.close()
+        stompClient = null
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        stopMonitoring()
     }
 }
 

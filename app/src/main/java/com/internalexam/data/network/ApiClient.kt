@@ -24,6 +24,8 @@ object ApiClient {
         return "$trimmedBase$normalizedPath"
     }
 
+    fun currentBaseUrl(): String = activeBaseUrl
+
     private fun getTargetBaseUrls(): List<String> {
         val configuredUrl = BuildConfig.API_BASE_URL.let {
             if (it.endsWith("/")) it else "$it/"
@@ -269,6 +271,19 @@ object ApiClient {
 
     suspend fun getProctoringSummary(authorization: String, examId: Long): ApiResponse<ProctoringSummaryResponse> {
         return callBackend { it.getProctoringSummary(authorization, examId) }
+    }
+
+    suspend fun sendProctorAlert(
+        authorization: String,
+        examId: Long,
+        studentId: Long,
+        request: ProctorAlertRequest
+    ): ApiResponse<ProctorAlertResponse> {
+        return callBackend { it.sendProctorAlert(authorization, examId, studentId, request) }
+    }
+
+    suspend fun getMyProctorAlerts(authorization: String, examId: Long): ApiResponse<List<ProctorAlertResponse>> {
+        return callBackend { it.getMyProctorAlerts(authorization, examId) }
     }
 
     suspend fun explainAnswer(authorization: String, request: AiExplainRequest): ApiResponse<AiExplainResponse> {

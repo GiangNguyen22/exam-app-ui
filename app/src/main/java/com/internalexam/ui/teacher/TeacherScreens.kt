@@ -82,6 +82,8 @@ import com.internalexam.data.network.ApiClient
 import com.internalexam.data.network.ExamQuestionResponse
 import com.internalexam.data.network.ExamResponse
 import com.internalexam.data.network.QuestionResponse
+import com.internalexam.data.network.StudentProctoringStatus
+import com.internalexam.monitor.SecurityEventType
 import com.internalexam.ui.approver.workflowStatusMeta
 import com.internalexam.ui.student.isExpired
 import com.internalexam.ui.student.isOpenNow
@@ -100,6 +102,7 @@ import com.internalexam.ui.exam.UiState
 import com.internalexam.ui.theme.AppAmber
 import com.internalexam.ui.theme.AppBlue
 import com.internalexam.ui.theme.AppCardBorder
+import com.internalexam.ui.theme.AppCoral
 import com.internalexam.ui.theme.AppIndigo
 import com.internalexam.ui.theme.AppMint
 import com.internalexam.ui.theme.AppMuted
@@ -554,7 +557,7 @@ fun QuestionBankScreen(
                                     q.imageUrl?.takeIf { it.isNotBlank() }?.let { imgPath ->
                                         Spacer(Modifier.height(10.dp))
                                         AsyncImage(
-                                            model = if (imgPath.startsWith("http")) imgPath else "http://192.168.119.146:8080$imgPath",
+                                            model = ApiClient.resolveMediaUrl(imgPath),
                                             contentDescription = null,
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -1551,7 +1554,15 @@ fun LiveMonitoringScreen(
     onBack: () -> Unit
 ) {
     val events by viewModel.eventsState.collectAsState()
+    val summary by viewModel.summaryState.collectAsState()
+    val isRealtimeConnected by viewModel.isRealtimeConnected.collectAsState()
+    val isOfflineDemo by viewModel.offlineDemoMode.collectAsState()
     val examId = ExamAttemptStore.backendExamId
+    val context = LocalContext.current
+
+    var studentToAlert by remember { mutableStateOf<StudentProctoringStatus?>(null) }
+    var alertMessage by remember { mutableStateOf("Vui lòng tập trung làm bài, hệ thống phát hiện hành vi bất thường!") }
+    var sendingAlert by remember { mutableStateOf(false) }
 
     LaunchedEffect(examId) {
         if (examId > 0) {
@@ -1564,18 +1575,126 @@ fun LiveMonitoringScreen(
     }
 
     AppBackground {
-        ExamTopBar("Giám sát thi trực tiếp", onBack)
-        SectionTitle("Tổng quan giám sát")
-        MetricCard("Số sự kiện vi phạm", "${events.size}", "Phát hiện chuyển tab/thiết bị", AppAmber, Icons.Default.Warning)
+        ExamTopBar("Giám sát thi Realtime", onBack)
 
-        Spacer(Modifier.height(12.dp))
-        SectionTitle("Nhật ký vi phạm")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ChipText(
+                when {
+                    isRealtimeConnected -> "WebSocket STOMP Live"
+                    isOfflineDemo -> "Chế độ Demo Offline"
+                    else -> "Đang đồng bộ REST"
+                },
+                when {
+                    isRealtimeConnected -> AppMint
+                    isOfflineDemo -> AppAmber
+                    else -> AppIndigo
+                }
+            )
+            ChipText("${events.size} sự kiện", AppCoral)
+        }
+
+        Spacer(Modifier.height(8.dp))
+        SectionTitle("Giả lập vi phạm nhanh (Demo Controls)")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedButton(
+                onClick = { viewModel.simulateViolationEvent(examId, SecurityEventType.APP_BACKGROUND) },
+                modifier = Modifier.weight(1f),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Text("Rời app (+20)", style = MaterialTheme.typography.labelSmall)
+            }
+            OutlinedButton(
+                onClick = { viewModel.simulateViolationEvent(examId, SecurityEventType.SCREENSHOT_ATTEMPT) },
+                modifier = Modifier.weight(1f),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Text("Chụp MH (+45)", style = MaterialTheme.typography.labelSmall)
+            }
+            OutlinedButton(
+                onClick = { viewModel.simulateViolationEvent(examId, SecurityEventType.SPLIT_SCREEN_DETECTED) },
+                modifier = Modifier.weight(1f),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Text("Chia MH (+35)", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val students = summary?.students.orEmpty()
+            SectionTitle("Thí sinh & Điểm rủi ro (${students.size})")
+            if (students.isEmpty()) {
+                InfoBanner("Chưa có thí sinh ghi nhận sự kiện trong phòng thi.", AppIndigo, Icons.Default.Info)
+            } else {
+                students.forEach { st ->
+                    val risk = st.cheatRiskScore ?: 0
+                    val riskColor = when {
+                        risk >= 75 -> AppRed
+                        risk >= 40 -> AppCoral
+                        risk >= 20 -> AppAmber
+                        else -> AppMint
+                    }
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = AppSurface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, if (st.hasAlert == true) riskColor.copy(alpha = 0.5f) else AppCardBorder, MaterialTheme.shapes.large)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    st.studentName ?: st.username ?: "Thí sinh #${st.studentId}",
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppText,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ChipText("Risk $risk% • ${st.riskLevel ?: "LOW"}", riskColor)
+                            }
+                            Text(
+                                "Vi phạm: ${st.violationCount ?: 0} • Gần nhất: ${st.alertLabel ?: st.latestEventType ?: "--"}",
+                                color = if (st.hasAlert == true) riskColor else AppMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (st.hasAlert == true) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Button(
+                                    onClick = {
+                                        alertMessage = "Cảnh báo từ giám thị: Hệ thống phát hiện hành vi bất thường (${st.alertLabel ?: "vi phạm"}). Vui lòng nghiêm túc làm bài!"
+                                        studentToAlert = st
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = if (risk >= 40) AppRed else AppIndigo)
+                                ) {
+                                    Icon(Icons.Default.Warning, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Gửi cảnh báo", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SectionTitle("Nhật ký sự kiện vi phạm (${events.size})")
             if (events.isEmpty()) {
                 InfoBanner("Chưa phát hiện vi phạm nào.", AppMint, Icons.Default.Info)
             } else {
@@ -1587,8 +1706,15 @@ fun LiveMonitoringScreen(
                             .fillMaxWidth()
                             .border(1.dp, AppCardBorder, MaterialTheme.shapes.medium)
                     ) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text("Thí sinh: ${evt.studentName ?: evt.username ?: "Học sinh"}", fontWeight = FontWeight.Bold, color = AppText)
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Thí sinh: ${evt.studentName ?: evt.username ?: "Học sinh"}", fontWeight = FontWeight.Bold, color = AppText)
+                                evt.cheatRiskScore?.let { ChipText("Risk $it%", if (it >= 75) AppRed else AppAmber) }
+                            }
                             Text("Hành vi: ${evt.eventType}", color = AppRed, fontWeight = FontWeight.SemiBold)
                             evt.details?.let { Text(it, color = AppMuted, style = MaterialTheme.typography.bodySmall) }
                         }
@@ -1597,6 +1723,42 @@ fun LiveMonitoringScreen(
             }
             Spacer(Modifier.height(ScreenBottomPadding))
         }
+    }
+
+    studentToAlert?.let { target ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (!sendingAlert) studentToAlert = null },
+            title = { Text("Gửi cảnh báo trực tiếp", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Thí sinh: ${target.studentName ?: target.username ?: "#${target.studentId}"}", color = AppMuted)
+                    OutlinedTextField(
+                        value = alertMessage,
+                        onValueChange = { alertMessage = it },
+                        label = { Text("Nội dung cảnh báo") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !sendingAlert && alertMessage.isNotBlank(),
+                    onClick = {
+                        sendingAlert = true
+                        viewModel.sendAlertToStudent(examId, target.studentId, alertMessage) { ok, msg ->
+                            sendingAlert = false
+                            studentToAlert = null
+                            Toast.makeText(context, msg ?: if (ok) "Đã gửi cảnh báo." else "Thất bại.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AppRed)
+                ) { Text("Gửi ngay", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(enabled = !sendingAlert, onClick = { studentToAlert = null }) { Text("Hủy") }
+            }
+        )
     }
 }
 

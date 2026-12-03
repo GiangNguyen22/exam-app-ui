@@ -88,6 +88,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.google.gson.Gson
 import com.internalexam.data.AppConstants
 import com.internalexam.data.ExamAttemptStore
 import com.internalexam.data.SessionManager
@@ -95,10 +96,12 @@ import com.internalexam.data.network.ApiClient
 import com.internalexam.data.network.ExamResponse
 import com.internalexam.data.network.ExamResultDetailResponse
 import com.internalexam.data.network.ExamSubmitRequest
+import com.internalexam.data.network.ProctorAlertResponse
 import com.internalexam.model.mock.NetworkState
 import com.internalexam.monitor.AppLifecycleMonitor
 import com.internalexam.monitor.NetworkMonitor
 import com.internalexam.monitor.ProctoringEventBuffer
+import com.internalexam.monitor.ProctoringStompClient
 import com.internalexam.monitor.ScreenCaptureManager
 import com.internalexam.monitor.SecurityEventType
 import com.internalexam.monitor.findActivity
@@ -486,6 +489,8 @@ fun ExamTakingScreen(
     var navigatingToSubmit by remember { mutableStateOf(false) }
     var securityWarning by remember { mutableStateOf<String?>(null) }
     var splitScreenWarning by remember { mutableStateOf(false) }
+    var activeProctorAlert by remember { mutableStateOf<ProctorAlertResponse?>(null) }
+    val seenAlertKeys = remember(ExamAttemptStore.backendExamId) { mutableSetOf<String>() }
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val configuration = LocalConfiguration.current
@@ -582,6 +587,49 @@ fun ExamTakingScreen(
         navigatingToSubmit = false
         AppLifecycleMonitor.start(ExamAttemptStore.backendExamId)
         ScreenCaptureManager.clearClipboard(context)
+    }
+
+    LaunchedEffect(ExamAttemptStore.backendExamId) {
+        val currentExamId = ExamAttemptStore.backendExamId
+        val auth = SessionManager.authorizationHeader() ?: return@LaunchedEffect
+        val gson = Gson()
+        var stompClient: ProctoringStompClient? = null
+        val profile = runCatching { ApiClient.getCurrentUser(auth).data }.getOrNull()
+        if (profile != null) {
+            stompClient = ProctoringStompClient(
+                wsUrl = ProctoringStompClient.buildWsUrl(ApiClient.currentBaseUrl()),
+                authHeader = auth,
+                destination = "/queue/student/${profile.id}/alerts",
+                onMessagePayload = { payload ->
+                    runCatching {
+                        val alert = gson.fromJson(payload, ProctorAlertResponse::class.java)
+                        val key = "${alert.sentAt}|${alert.message}"
+                        if (seenAlertKeys.add(key)) {
+                            activeProctorAlert = alert
+                            securityWarning = "Giám thị cảnh báo: ${alert.message}"
+                        }
+                    }
+                }
+            ).also { it.connect() }
+        }
+        try {
+            while (true) {
+                val latestAuth = SessionManager.authorizationHeader() ?: break
+                val alerts = runCatching { ApiClient.getMyProctorAlerts(latestAuth, currentExamId).data.orEmpty() }.getOrDefault(emptyList())
+                val newest = alerts.firstOrNull()
+                if (newest != null) {
+                    val key = "${newest.sentAt}|${newest.message}"
+                    if (seenAlertKeys.add(key)) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        activeProctorAlert = newest
+                        securityWarning = "Giám thị cảnh báo: ${newest.message}"
+                    }
+                }
+                delay(4000L)
+            }
+        } finally {
+            stompClient?.close()
+        }
     }
 
     LaunchedEffect(configuration) {
@@ -866,6 +914,34 @@ fun ExamTakingScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showExitConfirm = false }) { Text("Tiếp tục làm bài") }
+            }
+        )
+    }
+
+    activeProctorAlert?.let { alert ->
+        AlertDialog(
+            onDismissRequest = { },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = AppRed)
+                    Text("Cảnh báo từ Giám thị", fontWeight = FontWeight.Bold, color = AppRed)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(alert.message, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    alert.senderUsername?.let {
+                        Text("Người gửi: $it", style = MaterialTheme.typography.labelMedium, color = AppMuted)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { activeProctorAlert = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = AppRed)
+                ) {
+                    Text("Tôi đã hiểu", fontWeight = FontWeight.Bold)
+                }
             }
         )
     }

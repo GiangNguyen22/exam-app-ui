@@ -299,6 +299,20 @@ interface AuthApi {
         @Path("examId") examId: Long
     ): ApiResponse<ProctoringSummaryResponse>
 
+    @POST("api/exams/{examId}/proctoring-events/students/{studentId}/alert")
+    suspend fun sendProctorAlert(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long,
+        @Path("studentId") studentId: Long,
+        @Body request: ProctorAlertRequest
+    ): ApiResponse<ProctorAlertResponse>
+
+    @GET("api/exams/{examId}/proctoring-events/my-alerts")
+    suspend fun getMyProctorAlerts(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long
+    ): ApiResponse<List<ProctorAlertResponse>>
+
     @POST("api/ai/explain")
     suspend fun explainAnswer(
         @Header("Authorization") authorization: String,
