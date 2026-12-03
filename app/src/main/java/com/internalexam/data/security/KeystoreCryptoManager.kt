@@ -5,11 +5,11 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.security.Security
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 object KeystoreCryptoManager {
 
@@ -22,18 +22,25 @@ object KeystoreCryptoManager {
     // Fallback key only for JVM unit tests where AndroidKeyStore provider is unavailable
     private var jvmFallbackKey: SecretKey? = null
 
+    private fun isAndroidRuntime(): Boolean {
+        val vmName = System.getProperty("java.vm.name").orEmpty()
+        val runtimeName = System.getProperty("java.runtime.name").orEmpty()
+        return Security.getProvider(ANDROID_KEYSTORE) != null ||
+            vmName.equals("Dalvik", ignoreCase = true) ||
+            runtimeName.contains("Android", ignoreCase = true)
+    }
+
+    @Synchronized
     private fun getOrCreateSecretKey(): SecretKey {
-        return try {
-            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            if (keyStore.containsAlias(KEY_ALIAS)) {
-                val entry = keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
-                entry?.secretKey ?: generateKeystoreKey()
-            } else {
-                generateKeystoreKey()
-            }
-        } catch (_: Exception) {
-            // AndroidKeyStore unavailable (e.g. running on JVM test runner)
-            getOrCreateJvmFallbackKey()
+        if (!isAndroidRuntime()) {
+            return getOrCreateJvmFallbackKey()
+        }
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        return if (keyStore.containsAlias(KEY_ALIAS)) {
+            val entry = keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
+            entry?.secretKey ?: generateKeystoreKey()
+        } else {
+            generateKeystoreKey()
         }
     }
 
@@ -59,13 +66,17 @@ object KeystoreCryptoManager {
         }
     }
 
-    fun encrypt(plaintext: String): String {
+    fun encrypt(plaintext: String, associatedData: String? = null): String {
         if (plaintext.isEmpty()) return ""
         val secretKey = getOrCreateSecretKey()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+        associatedData?.takeIf { it.isNotEmpty() }?.let {
+            cipher.updateAAD(it.toByteArray(StandardCharsets.UTF_8))
+        }
 
-        val iv = cipher.iv ?: ByteArray(IV_LENGTH_BYTES)
+        val iv = cipher.iv?.takeIf { it.size == IV_LENGTH_BYTES }
+            ?: throw IllegalStateException("Cipher did not generate a valid ${IV_LENGTH_BYTES}-byte GCM IV")
         val ciphertext = cipher.doFinal(plaintext.toByteArray(StandardCharsets.UTF_8))
 
         val combined = ByteArray(iv.size + ciphertext.size)
@@ -80,7 +91,7 @@ object KeystoreCryptoManager {
         }
     }
 
-    fun decrypt(encryptedBase64: String?): String? {
+    fun decrypt(encryptedBase64: String?, associatedData: String? = null): String? {
         if (encryptedBase64.isNullOrBlank()) return null
         return try {
             val combined = try {
@@ -101,6 +112,9 @@ object KeystoreCryptoManager {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             val spec = GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv)
             cipher.init(Cipher.DECRYPT_MODE, secretKey, spec)
+            associatedData?.takeIf { it.isNotEmpty() }?.let {
+                cipher.updateAAD(it.toByteArray(StandardCharsets.UTF_8))
+            }
 
             val decryptedBytes = cipher.doFinal(ciphertext)
             String(decryptedBytes, StandardCharsets.UTF_8)

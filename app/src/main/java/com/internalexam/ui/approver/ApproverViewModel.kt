@@ -3,6 +3,7 @@ package com.internalexam.ui.approver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.internalexam.data.AppConstants
+import com.internalexam.data.ExamWorkflowStatus
 import com.internalexam.data.SessionManager
 import com.internalexam.data.network.ApiClient
 import com.internalexam.data.network.ExamApprovalResponse
@@ -40,7 +41,8 @@ class ApproverViewModel : ViewModel() {
             _pendingExamsState.value = UiState.Loading
             val auth = SessionManager.authorizationHeader()
             if (auth == null) {
-                _pendingExamsState.value = UiState.Error("Vui lòng đăng nhập lại.")
+                _offlineFallback.value = true
+                _pendingExamsState.value = UiState.Success(MockData.pendingApprovalExams)
                 return@launch
             }
             try {
@@ -73,7 +75,8 @@ class ApproverViewModel : ViewModel() {
             _integrityResult.value = null
             val auth = SessionManager.authorizationHeader()
             if (auth == null) {
-                _reviewDetailState.value = UiState.Error("Vui lòng đăng nhập lại.")
+                _offlineFallback.value = true
+                _reviewDetailState.value = UiState.Success(MockData.mockReviewDetail(examId))
                 return@launch
             }
             try {
@@ -139,7 +142,7 @@ class ApproverViewModel : ViewModel() {
             val auth = SessionManager.authorizationHeader()
             if (auth == null) {
                 _actionInProgress.value = false
-                onComplete(false, "Vui lòng đăng nhập lại.")
+                applyOfflineVerifyIntegrity(examId, onComplete)
                 return@launch
             }
             try {
@@ -158,15 +161,7 @@ class ApproverViewModel : ViewModel() {
                 }
             } catch (_: IOException) {
                 _actionInProgress.value = false
-                _integrityResult.value = ExamIntegrityVerifyResponse(
-                    examId = examId,
-                    versionNo = 1,
-                    status = "SUBMITTED",
-                    integrityTag = "HMAC-SHA256-OFFLINE-PREVIEW",
-                    valid = true,
-                    verifiedAt = "Chế độ Offline"
-                )
-                onComplete(true, "Đã hiển thị trạng thái xác minh mẫu (Offline).")
+                applyOfflineVerifyIntegrity(examId, onComplete)
             } catch (e: HttpException) {
                 _actionInProgress.value = false
                 onComplete(false, mapHttpError(e, "Không thể xác minh tính toàn vẹn."))
@@ -175,6 +170,20 @@ class ApproverViewModel : ViewModel() {
                 onComplete(false, "Lỗi xác minh: ${e.localizedMessage ?: "Lỗi không xác định"}")
             }
         }
+    }
+
+    private fun applyOfflineVerifyIntegrity(examId: Long, onComplete: (Boolean, String?) -> Unit) {
+        val detail = (_reviewDetailState.value as? UiState.Success)?.data?.exam
+            ?: MockData.mockReviewDetail(examId).exam
+        _integrityResult.value = ExamIntegrityVerifyResponse(
+            examId = examId,
+            versionNo = detail.versionNo ?: 1,
+            status = detail.status ?: ExamWorkflowStatus.SUBMITTED,
+            integrityTag = "HMAC-SHA256-OFFLINE-PREVIEW",
+            valid = true,
+            verifiedAt = "Chế độ Offline"
+        )
+        onComplete(true, "Đã hiển thị trạng thái xác minh mẫu (Offline).")
     }
 
     private fun performApprovalAction(

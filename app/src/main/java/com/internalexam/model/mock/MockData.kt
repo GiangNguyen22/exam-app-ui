@@ -7,6 +7,8 @@ import com.internalexam.data.network.ExamReleaseResponse
 import com.internalexam.data.network.ExamResponse
 import com.internalexam.data.network.ExamReviewDetailResponse
 import com.internalexam.data.network.ExamVersionResponse
+import com.internalexam.data.network.StudentGroupResponse
+import com.internalexam.data.network.SubjectResponse
 
 enum class Role { ADMIN, TEACHER, STUDENT, APPROVER }
 enum class NetworkState { ONLINE, OFFLINE, SYNCING, SYNCED }
@@ -154,7 +156,7 @@ object MockData {
                     versionNo = exam.versionNo ?: 1,
                     approverUsername = "approver01",
                     approverFullName = "Cán bộ kiểm duyệt đề",
-                    decision = "STARTED_REVIEW",
+                    decision = "IN_REVIEW",
                     comment = "Đang rà soát nội dung và tính toàn vẹn đề thi",
                     decidedAt = "2026-12-03T09:15:00",
                     examStatus = exam.status
@@ -163,6 +165,64 @@ object MockData {
             integritySigned = true
         )
     }
+
+    val mockSubjects = listOf(
+        SubjectResponse(1L, "An toàn thông tin", "Học phần bảo mật và ATTT"),
+        SubjectResponse(2L, "Lập trình Kotlin & Android", "Học phần phát triển ứng dụng di động")
+    )
+
+    val mockGroups = listOf(
+        StudentGroupResponse(1L, "Lớp ATTT-K66", "Nhóm sinh viên ATTT K66", 35),
+        StudentGroupResponse(2L, "Lớp CNTT-K66", "Nhóm sinh viên CNTT K66", 40)
+    )
+
+    val mockTeacherExams = listOf(
+        ExamResponse(
+            id = 201L,
+            code = "ATTT-DRAFT-2026",
+            title = "Đề thi mẫu An toàn mạng (Nháp)",
+            durationMinutes = 45,
+            scorePerQuestion = "1.0",
+            startTime = "2026-12-20T08:00:00",
+            endTime = "2026-12-20T10:00:00",
+            shuffleQuestions = true,
+            shuffleAnswers = true,
+            status = "DRAFT",
+            versionNo = 1,
+            totalQuestions = 10,
+            groupIds = listOf(1L)
+        ),
+        ExamResponse(
+            id = 202L,
+            code = "SEC-APP-2026",
+            title = "Kiểm tra An toàn ứng dụng (Đã duyệt)",
+            durationMinutes = 60,
+            scorePerQuestion = "1.0",
+            startTime = "2026-12-21T08:00:00",
+            endTime = "2026-12-21T10:00:00",
+            shuffleQuestions = true,
+            shuffleAnswers = true,
+            status = "APPROVED",
+            versionNo = 1,
+            totalQuestions = 20,
+            groupIds = listOf(1L, 2L)
+        ),
+        ExamResponse(
+            id = 203L,
+            code = "SEC-MID-2026",
+            title = "Đề thi mẫu chế độ Offline (Đang phát hành)",
+            durationMinutes = 45,
+            scorePerQuestion = "1.0",
+            startTime = "2026-12-22T08:00:00",
+            endTime = "2026-12-22T10:00:00",
+            shuffleQuestions = true,
+            shuffleAnswers = false,
+            status = "RELEASED",
+            versionNo = 1,
+            totalQuestions = 15,
+            groupIds = listOf(1L)
+        )
+    )
 
     fun mockExamReleases(examId: Long): List<ExamReleaseResponse> = listOf(
         ExamReleaseResponse(
@@ -176,7 +236,7 @@ object MockData {
             groupName = "Lớp ATTT-K66",
             startTime = "2026-12-10T08:00:00",
             endTime = "2026-12-10T10:00:00",
-            status = "ACTIVE",
+            status = "RELEASED",
             releasedByUsername = "teacher01",
             releasedByFullName = "Giáo viên bộ môn",
             releasedAt = "2026-12-03T10:00:00"

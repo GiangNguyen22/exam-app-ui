@@ -620,6 +620,7 @@ fun ExamQuestionListScreen(
     onBack: () -> Unit
 ) {
     val exam = ExamAttemptStore.selectedExam.value
+    val isEditable = exam != null && ExamWorkflowStatus.isEditable(exam.status)
     var questions by remember { mutableStateOf<List<ExamQuestionResponse>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -671,26 +672,30 @@ fun ExamQuestionListScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             ChipText("${questions.size} câu hỏi", AppIndigo)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { showSelectBankDialog = true },
-                    shape = MaterialTheme.shapes.medium
-                ) {
-                    Text("Từ kho câu hỏi", color = AppIndigo, fontWeight = FontWeight.SemiBold)
+            if (isEditable) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { showSelectBankDialog = true },
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Text("Từ kho câu hỏi", color = AppIndigo, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = onAddQuestion,
+                        colors = ButtonDefaults.buttonColors(containerColor = AppIndigo)
+                    ) {
+                        Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Tạo mới")
+                    }
                 }
-                Button(
-                    onClick = onAddQuestion,
-                    colors = ButtonDefaults.buttonColors(containerColor = AppIndigo)
-                ) {
-                    Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Tạo mới")
-                }
+            } else {
+                ChipText("Đã khóa chỉnh sửa", AppMuted)
             }
         }
         Spacer(Modifier.height(12.dp))
 
-        if (showSelectBankDialog && exam != null) {
+        if (showSelectBankDialog && exam != null && isEditable) {
             SelectBankQuestionsDialog(
                 exam = exam,
                 onDismiss = { showSelectBankDialog = false },
@@ -706,7 +711,12 @@ fun ExamQuestionListScreen(
         } else if (errorMessage != null) {
             InfoBanner(errorMessage.orEmpty(), AppAmber, Icons.Default.Info)
         } else if (questions.isEmpty()) {
-            InfoBanner("Đề thi này chưa có câu hỏi nào. Hãy nhấn 'Thêm câu hỏi' để bổ sung.", AppMuted, Icons.Default.Info)
+            InfoBanner(
+                if (isEditable) "Đề thi này chưa có câu hỏi nào. Hãy nhấn 'Tạo mới' hoặc 'Từ kho câu hỏi' để bổ sung."
+                else "Đề thi này chưa có câu hỏi nào.",
+                AppMuted,
+                Icons.Default.Info
+            )
         } else {
             Column(
                 modifier = Modifier
@@ -721,7 +731,7 @@ fun ExamQuestionListScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .border(1.dp, AppCardBorder, MaterialTheme.shapes.large)
-                            .clickable { onEditQuestion(q) }
+                            .then(if (isEditable) Modifier.clickable { onEditQuestion(q) } else Modifier)
                     ) {
                         Column(Modifier.padding(16.dp)) {
                             Row(

@@ -19,7 +19,7 @@ object ExamWorkflowStatus {
 
     fun isReleasable(status: String?): Boolean {
         val normalized = status?.trim()?.uppercase()
-        return normalized == APPROVED || normalized == SCHEDULED || normalized == RELEASED || normalized == REVOKED
+        return normalized == APPROVED || normalized == SCHEDULED || normalized == RELEASED
     }
 }
 

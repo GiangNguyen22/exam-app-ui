@@ -6,12 +6,17 @@ import com.internalexam.model.mock.Role
 
 object SessionManager {
     private const val PREFS_NAME = "internal_exam_session"
+    private const val PREFS_EXAM_ATTEMPT = "exam_attempt_v2"
+    private const val PREFS_PROCTORING_BUFFER = "proctoring_buffer"
     private const val KEY_ACCESS_TOKEN = "access_token"
     private const val KEY_REFRESH_TOKEN = "refresh_token"
     private const val KEY_CURRENT_ROLE = "current_role"
+    private const val AAD_ACCESS_TOKEN = "session:access_token"
+    private const val AAD_REFRESH_TOKEN = "session:refresh_token"
 
     private var prefsInitialized = false
     private lateinit var prefs: android.content.SharedPreferences
+    private var appContext: Context? = null
 
     var accessToken: String? = null
         private set
@@ -24,11 +29,13 @@ object SessionManager {
 
     fun initialize(context: Context) {
         if (prefsInitialized) return
-        prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val resolvedContext = context.applicationContext ?: context
+        appContext = resolvedContext
+        prefs = resolvedContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val storedToken = prefs.getString(KEY_ACCESS_TOKEN, null)
-        accessToken = KeystoreCryptoManager.decrypt(storedToken) ?: storedToken
+        accessToken = KeystoreCryptoManager.decrypt(storedToken, AAD_ACCESS_TOKEN)
         val storedRefreshToken = prefs.getString(KEY_REFRESH_TOKEN, null)
-        refreshToken = KeystoreCryptoManager.decrypt(storedRefreshToken) ?: storedRefreshToken
+        refreshToken = KeystoreCryptoManager.decrypt(storedRefreshToken, AAD_REFRESH_TOKEN)
         currentRole = prefs.getString(KEY_CURRENT_ROLE, null)?.toRole()
         prefsInitialized = true
     }
@@ -42,8 +49,8 @@ object SessionManager {
         refreshToken = refresh
         currentRole = role
         ensureInitialized()
-        val encryptedToken = KeystoreCryptoManager.encrypt(token)
-        val encryptedRefresh = refresh?.let { KeystoreCryptoManager.encrypt(it) }
+        val encryptedToken = KeystoreCryptoManager.encrypt(token, AAD_ACCESS_TOKEN)
+        val encryptedRefresh = refresh?.let { KeystoreCryptoManager.encrypt(it, AAD_REFRESH_TOKEN) }
         val editor = prefs.edit()
             .putString(KEY_ACCESS_TOKEN, encryptedToken)
             .putString(KEY_CURRENT_ROLE, role.name)
@@ -59,8 +66,8 @@ object SessionManager {
         accessToken = newAccessToken
         refreshToken = newRefreshToken
         ensureInitialized()
-        val encryptedToken = KeystoreCryptoManager.encrypt(newAccessToken)
-        val encryptedRefresh = KeystoreCryptoManager.encrypt(newRefreshToken)
+        val encryptedToken = KeystoreCryptoManager.encrypt(newAccessToken, AAD_ACCESS_TOKEN)
+        val encryptedRefresh = KeystoreCryptoManager.encrypt(newRefreshToken, AAD_REFRESH_TOKEN)
         prefs.edit()
             .putString(KEY_ACCESS_TOKEN, encryptedToken)
             .putString(KEY_REFRESH_TOKEN, encryptedRefresh)
@@ -70,7 +77,7 @@ object SessionManager {
     fun saveToken(token: String) {
         accessToken = token
         ensureInitialized()
-        val encryptedToken = KeystoreCryptoManager.encrypt(token)
+        val encryptedToken = KeystoreCryptoManager.encrypt(token, AAD_ACCESS_TOKEN)
         prefs.edit()
             .putString(KEY_ACCESS_TOKEN, encryptedToken)
             .apply()
@@ -95,6 +102,14 @@ object SessionManager {
         if (prefsInitialized) {
             prefs.edit().clear().apply()
         }
+        appContext?.let { ctx ->
+            ctx.getSharedPreferences(PREFS_EXAM_ATTEMPT, Context.MODE_PRIVATE).edit().clear().apply()
+            ctx.getSharedPreferences(PREFS_PROCTORING_BUFFER, Context.MODE_PRIVATE).edit().clear().apply()
+        }
+        ExamAttemptStore.reset()
+        ExamAttemptStore.clearExamContext()
+        com.internalexam.monitor.ProctoringEventBuffer.stop(flushNow = false)
+        com.internalexam.monitor.ProctoringEventBuffer.clearBuffer()
     }
 
     @androidx.annotation.VisibleForTesting
@@ -105,6 +120,7 @@ object SessionManager {
         } else {
             prefsInitialized = false
         }
+        appContext = null
         accessToken = null
         refreshToken = null
         currentRole = null

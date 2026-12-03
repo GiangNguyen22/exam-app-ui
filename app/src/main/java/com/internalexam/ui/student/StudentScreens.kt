@@ -483,6 +483,7 @@ fun ExamTakingScreen(
     var isLoading by remember { mutableStateOf(true) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var hasAutoSubmitted by remember { mutableStateOf(false) }
+    var navigatingToSubmit by remember { mutableStateOf(false) }
     var securityWarning by remember { mutableStateOf<String?>(null) }
     var splitScreenWarning by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -502,6 +503,7 @@ fun ExamTakingScreen(
         val authorization = SessionManager.authorizationHeader()
         if (authorization == null) {
             loadMessage = "Hết giờ nhưng phiên đăng nhập không còn hợp lệ."
+            navigatingToSubmit = true
             onSubmit()
             return
         }
@@ -515,10 +517,12 @@ fun ExamTakingScreen(
             ProctoringEventBuffer.flushAndClear(ExamAttemptStore.backendExamId)
             ExamAttemptStore.reset()
             ScreenCaptureManager.clearClipboard(context)
+            AppLifecycleMonitor.stop(flushBuffer = false)
             onAutoSubmitted()
         } catch (exception: Exception) {
             ExamAttemptStore.savePendingSubmission(ExamAttemptStore.backendExamId, note)
             loadMessage = "Hết giờ. Bài làm đã được lưu tạm thời, sẽ tự động nộp khi có mạng."
+            navigatingToSubmit = true
             onSubmit()
         }
     }
@@ -575,6 +579,7 @@ fun ExamTakingScreen(
     }
 
     LaunchedEffect(ExamAttemptStore.backendExamId) {
+        navigatingToSubmit = false
         AppLifecycleMonitor.start(ExamAttemptStore.backendExamId)
         ScreenCaptureManager.clearClipboard(context)
     }
@@ -597,6 +602,9 @@ fun ExamTakingScreen(
             securityWarning = AppConstants.MSG_SCREENSHOT_WARNING
         }
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                navigatingToSubmit = false
+            }
             if (event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_PAUSE) {
                 ScreenCaptureManager.clearClipboard(context)
                 if (ScreenCaptureManager.isInSplitScreenOrMultiWindow(activity)) {
@@ -611,9 +619,11 @@ fun ExamTakingScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            ScreenCaptureManager.unregisterScreenCaptureDetection(activity)
-            ScreenCaptureManager.clearClipboard(context)
-            AppLifecycleMonitor.stop()
+            if (!navigatingToSubmit) {
+                ScreenCaptureManager.unregisterScreenCaptureDetection(activity)
+                ScreenCaptureManager.clearClipboard(context)
+                AppLifecycleMonitor.stop()
+            }
         }
     }
 
@@ -834,7 +844,12 @@ fun ExamTakingScreen(
             }
         }
 
-        PrimaryAction("Nộp bài", onClick = { if (totalQuestions > 0) onSubmit() })
+        PrimaryAction("Nộp bài", onClick = {
+            if (totalQuestions > 0) {
+                navigatingToSubmit = true
+                onSubmit()
+            }
+        })
         Spacer(Modifier.height(10.dp))
     }
 
@@ -861,8 +876,48 @@ fun SubmitConfirmationScreen(onConfirm: () -> Unit, onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var showConfirm by remember { mutableStateOf(false) }
+    var returningToExam by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val handleBack: () -> Unit = {
+        if (!loading) {
+            returningToExam = true
+            onBack()
+        }
+    }
+
+    LaunchedEffect(ExamAttemptStore.backendExamId) {
+        returningToExam = false
+        if (!AppLifecycleMonitor.isActiveExamSession()) {
+            AppLifecycleMonitor.start(ExamAttemptStore.backendExamId)
+        }
+    }
+
+    DisposableEffect(activity, lifecycleOwner) {
+        ScreenCaptureManager.enforceFlagSecure(activity)
+        ScreenCaptureManager.registerScreenCaptureDetection(activity) {
+            message = AppConstants.MSG_SCREENSHOT_WARNING
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_PAUSE) {
+                ScreenCaptureManager.clearClipboard(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (!returningToExam) {
+                ScreenCaptureManager.unregisterScreenCaptureDetection(activity)
+                ScreenCaptureManager.clearClipboard(context)
+                AppLifecycleMonitor.stop()
+            }
+        }
+    }
+
+    BackHandler(enabled = !loading) { handleBack() }
 
     fun submit() {
         val authorization = SessionManager.authorizationHeader()
@@ -879,6 +934,7 @@ fun SubmitConfirmationScreen(onConfirm: () -> Unit, onBack: () -> Unit) {
                 ProctoringEventBuffer.flushAndClear(ExamAttemptStore.backendExamId)
                 ExamAttemptStore.reset()
                 ScreenCaptureManager.clearClipboard(context)
+                AppLifecycleMonitor.stop(flushBuffer = false)
                 onConfirm()
             } catch (exception: HttpException) {
                 message = when (exception.code()) {
@@ -897,19 +953,22 @@ fun SubmitConfirmationScreen(onConfirm: () -> Unit, onBack: () -> Unit) {
 
     fun retryPending() {
         val pending = ExamAttemptStore.getPendingSubmission() ?: return
-        val authorization = SessionManager.authorizationHeader() ?: return
+        val authorization = SessionManager.authorizationHeader()
+        if (authorization == null) { message = AppConstants.MSG_LOGIN_REQUIRED; return }
+        val answersToSubmit = pending.answers.ifEmpty { ExamAttemptStore.backendSubmitAnswers() }
         scope.launch {
             loading = true; message = null
             try {
                 ApiClient.submitExam(
                     authorization,
                     pending.examId,
-                    ExamSubmitRequest(note = pending.note, answers = ExamAttemptStore.backendSubmitAnswers())
+                    ExamSubmitRequest(note = pending.note, answers = answersToSubmit)
                 )
                 ProctoringEventBuffer.flushAndClear(pending.examId)
                 ExamAttemptStore.clearPendingSubmission()
                 ExamAttemptStore.reset()
                 ScreenCaptureManager.clearClipboard(context)
+                AppLifecycleMonitor.stop(flushBuffer = false)
                 onConfirm()
             } catch (exception: Exception) {
                 message = "Chưa thể kết nối. Bài làm vẫn được giữ, thử lại sau."
@@ -918,7 +977,7 @@ fun SubmitConfirmationScreen(onConfirm: () -> Unit, onBack: () -> Unit) {
     }
 
     AppBackground {
-        ExamTopBar("Xác nhận nộp bài", onBack)
+        ExamTopBar("Xác nhận nộp bài", handleBack)
 
         Card(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
             Box(
@@ -974,7 +1033,7 @@ fun SubmitConfirmationScreen(onConfirm: () -> Unit, onBack: () -> Unit) {
             }
         )
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = onBack, modifier = Modifier
+        OutlinedButton(onClick = handleBack, modifier = Modifier
             .fillMaxWidth()
             .height(48.dp), shape = MaterialTheme.shapes.medium, enabled = !loading) { Text("Quay lại bài làm") }
         Spacer(Modifier.height(ScreenBottomPadding))

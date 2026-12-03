@@ -595,8 +595,20 @@ private fun ApprovalActionPanel(
     onReject: () -> Unit
 ) {
     val normalized = examStatus?.trim()?.uppercase().orEmpty()
+    val canStartReview = normalized == ExamWorkflowStatus.SUBMITTED
+    val canReviewDecision = normalized == ExamWorkflowStatus.SUBMITTED || normalized == ExamWorkflowStatus.IN_REVIEW
+    val (statusLabel, _) = workflowStatusMeta(examStatus)
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (normalized == ExamWorkflowStatus.SUBMITTED) {
+        if (!canReviewDecision) {
+            InfoBanner(
+                "Đề thi đang ở trạng thái \"$statusLabel\", không thể thực hiện thao tác kiểm duyệt.",
+                AppMuted,
+                Icons.Default.Warning
+            )
+            return
+        }
+        if (canStartReview) {
             OutlinedButton(
                 onClick = onStartReview,
                 enabled = !isBusy,
@@ -614,7 +626,7 @@ private fun ApprovalActionPanel(
         ) {
             Button(
                 onClick = onApprove,
-                enabled = !isBusy,
+                enabled = canReviewDecision && !isBusy,
                 modifier = Modifier.weight(1f),
                 shape = MaterialTheme.shapes.medium,
                 colors = ButtonDefaults.buttonColors(containerColor = AppMint)
@@ -625,7 +637,7 @@ private fun ApprovalActionPanel(
             }
             OutlinedButton(
                 onClick = onRequestChanges,
-                enabled = !isBusy,
+                enabled = canReviewDecision && !isBusy,
                 modifier = Modifier.weight(1f),
                 shape = MaterialTheme.shapes.medium,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AppAmber)
@@ -637,7 +649,7 @@ private fun ApprovalActionPanel(
         }
         OutlinedButton(
             onClick = onReject,
-            enabled = !isBusy,
+            enabled = canReviewDecision && !isBusy,
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
             colors = ButtonDefaults.outlinedButtonColors(contentColor = AppRed)

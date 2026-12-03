@@ -6,7 +6,9 @@ import androidx.lifecycle.ProcessLifecycleOwner
 
 object AppLifecycleMonitor : DefaultLifecycleObserver {
 
+    @Volatile
     private var isInExam = false
+    @Volatile
     private var examId: Long? = null
 
     fun start(examId: Long) {

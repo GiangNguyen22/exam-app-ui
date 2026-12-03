@@ -2,9 +2,12 @@ package com.internalexam.ui.teacher
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.gson.Gson
 import com.internalexam.data.AppConstants
+import com.internalexam.data.ExamAttemptStore
 import com.internalexam.data.SessionManager
 import com.internalexam.data.network.ApiClient
+import com.internalexam.data.network.ApiResponse
 import com.internalexam.data.network.ExamReleaseRequest
 import com.internalexam.data.network.ExamReleaseResponse
 import com.internalexam.data.network.ExamReportResponse
@@ -39,17 +42,27 @@ class TeacherExamViewModel : ViewModel() {
     private val _releasesState = MutableStateFlow<UiState<List<ExamReleaseResponse>>>(UiState.Loading)
     val releasesState: StateFlow<UiState<List<ExamReleaseResponse>>> = _releasesState.asStateFlow()
 
+    private val _releasesOfflineFallback = MutableStateFlow(false)
+    val releasesOfflineFallback: StateFlow<Boolean> = _releasesOfflineFallback.asStateFlow()
+
+    private val errorGson = Gson()
+
     fun loadExams() {
         viewModelScope.launch {
             _examsState.value = UiState.Loading
             val auth = SessionManager.authorizationHeader()
             if (auth == null) {
-                _examsState.value = UiState.Error("Vui lòng đăng nhập lại.")
+                _examsState.value = UiState.Success(MockData.mockTeacherExams)
+                syncSelectedExam(MockData.mockTeacherExams)
                 return@launch
             }
             try {
                 val exams = ApiClient.getExams(auth).data.orEmpty()
                 _examsState.value = UiState.Success(exams)
+                syncSelectedExam(exams)
+            } catch (_: IOException) {
+                _examsState.value = UiState.Success(MockData.mockTeacherExams)
+                syncSelectedExam(MockData.mockTeacherExams)
             } catch (e: Exception) {
                 _examsState.value = UiState.Error("Không tải được danh sách đề thi.")
             }
@@ -58,10 +71,20 @@ class TeacherExamViewModel : ViewModel() {
 
     fun loadCatalogs() {
         viewModelScope.launch {
-            val auth = SessionManager.authorizationHeader() ?: return@launch
-            runCatching {
+            val auth = SessionManager.authorizationHeader()
+            if (auth == null) {
+                _subjectsState.value = MockData.mockSubjects
+                _groupsState.value = MockData.mockGroups
+                return@launch
+            }
+            try {
                 _subjectsState.value = ApiClient.getSubjects(auth).data.orEmpty()
                 _groupsState.value = ApiClient.getGroups(auth).data.orEmpty()
+            } catch (_: IOException) {
+                _subjectsState.value = MockData.mockSubjects
+                _groupsState.value = MockData.mockGroups
+            } catch (_: Exception) {
+                // Keep current catalogs on unexpected errors
             }
         }
     }
@@ -143,7 +166,10 @@ class TeacherExamViewModel : ViewModel() {
             try {
                 val res = ApiClient.submitExamForReview(auth, examId)
                 if (res.success && res.data != null) {
-                    loadExams()
+                    if (ExamAttemptStore.selectedExam.value?.id == examId) {
+                        ExamAttemptStore.selectExam(examId, res.data)
+                    }
+                    refreshExamsAndSyncSelected(auth)
                     onComplete(true, res.message.ifBlank { "Đã gửi đề thi chờ phê duyệt." })
                 } else {
                     onComplete(false, res.message.ifBlank { "Không thể gửi đề thi đi duyệt." })
@@ -151,7 +177,8 @@ class TeacherExamViewModel : ViewModel() {
             } catch (_: IOException) {
                 onComplete(false, "Không có kết nối máy chủ để gửi duyệt đề thi.")
             } catch (e: HttpException) {
-                onComplete(false, "Không thể gửi duyệt đề thi (HTTP ${e.code()}).")
+                val backendMsg = parseBackendErrorMessage(e)
+                onComplete(false, backendMsg ?: "Không thể gửi duyệt đề thi (HTTP ${e.code()}).")
             } catch (e: Exception) {
                 onComplete(false, "Lỗi gửi duyệt: ${e.localizedMessage ?: "Lỗi không xác định"}")
             }
@@ -163,19 +190,24 @@ class TeacherExamViewModel : ViewModel() {
             _releasesState.value = UiState.Loading
             val auth = SessionManager.authorizationHeader()
             if (auth == null) {
-                _releasesState.value = UiState.Error("Vui lòng đăng nhập lại.")
+                _releasesOfflineFallback.value = true
+                _releasesState.value = UiState.Success(MockData.mockExamReleases(examId))
                 return@launch
             }
             try {
                 val res = ApiClient.getExamReleases(auth, examId)
                 if (res.success) {
+                    _releasesOfflineFallback.value = false
                     _releasesState.value = UiState.Success(res.data.orEmpty())
                 } else {
+                    _releasesOfflineFallback.value = false
                     _releasesState.value = UiState.Error(res.message.ifBlank { "Không tải được danh sách phát hành." })
                 }
             } catch (_: IOException) {
+                _releasesOfflineFallback.value = true
                 _releasesState.value = UiState.Success(MockData.mockExamReleases(examId))
             } catch (e: Exception) {
+                _releasesOfflineFallback.value = false
                 _releasesState.value = UiState.Error("Lỗi tải danh sách phát hành: ${e.localizedMessage ?: "Lỗi không xác định"}")
             }
         }
@@ -201,7 +233,7 @@ class TeacherExamViewModel : ViewModel() {
             try {
                 val res = ApiClient.releaseExam(auth, examId, ExamReleaseRequest(groupIds, startTime, endTime))
                 if (res.success) {
-                    loadExams()
+                    refreshExamsAndSyncSelected(auth)
                     loadReleases(examId)
                     onComplete(true, res.message.ifBlank { "Phát hành đề thi thành công!" })
                 } else {
@@ -210,8 +242,9 @@ class TeacherExamViewModel : ViewModel() {
             } catch (_: IOException) {
                 onComplete(false, "Không thể kết nối máy chủ khi phát hành đề thi.")
             } catch (e: HttpException) {
-                val msg = when (e.code()) {
-                    409 -> "Đề thi chưa được phê duyệt hoặc chưa ký toàn vẹn HMAC."
+                val backendMsg = parseBackendErrorMessage(e)
+                val msg = backendMsg ?: when (e.code()) {
+                    409 -> "Không thể phát hành đề thi ở trạng thái hiện tại (HTTP 409)."
                     400 -> "Khung giờ hoặc danh sách nhóm không hợp lệ."
                     else -> "Phát hành thất bại (HTTP ${e.code()})."
                 }
@@ -237,7 +270,7 @@ class TeacherExamViewModel : ViewModel() {
             try {
                 val res = ApiClient.revokeRelease(auth, releaseId, trimmed)
                 if (res.success) {
-                    loadExams()
+                    refreshExamsAndSyncSelected(auth)
                     loadReleases(examId)
                     onComplete(true, res.message.ifBlank { "Đã thu hồi ca phát hành." })
                 } else {
@@ -245,6 +278,9 @@ class TeacherExamViewModel : ViewModel() {
                 }
             } catch (_: IOException) {
                 onComplete(false, "Không có kết nối máy chủ để thu hồi ca phát hành.")
+            } catch (e: HttpException) {
+                val backendMsg = parseBackendErrorMessage(e)
+                onComplete(false, backendMsg ?: "Thu hồi ca phát hành thất bại (HTTP ${e.code()}).")
             } catch (e: Exception) {
                 onComplete(false, "Lỗi thu hồi: ${e.localizedMessage ?: "Lỗi không xác định"}")
             }
@@ -266,7 +302,7 @@ class TeacherExamViewModel : ViewModel() {
             try {
                 val res = ApiClient.revokeExamReleases(auth, examId, trimmed)
                 if (res.success) {
-                    loadExams()
+                    refreshExamsAndSyncSelected(auth)
                     loadReleases(examId)
                     onComplete(true, res.message.ifBlank { "Đã thu hồi toàn bộ phát hành của đề thi." })
                 } else {
@@ -274,10 +310,36 @@ class TeacherExamViewModel : ViewModel() {
                 }
             } catch (_: IOException) {
                 onComplete(false, "Không có kết nối máy chủ để thu hồi đề thi.")
+            } catch (e: HttpException) {
+                val backendMsg = parseBackendErrorMessage(e)
+                onComplete(false, backendMsg ?: "Thu hồi đề thi thất bại (HTTP ${e.code()}).")
             } catch (e: Exception) {
                 onComplete(false, "Lỗi thu hồi đề: ${e.localizedMessage ?: "Lỗi không xác định"}")
             }
         }
+    }
+
+    private suspend fun refreshExamsAndSyncSelected(auth: String) {
+        runCatching {
+            val exams = ApiClient.getExams(auth).data.orEmpty()
+            _examsState.value = UiState.Success(exams)
+            syncSelectedExam(exams)
+        }
+    }
+
+    private fun syncSelectedExam(exams: List<ExamResponse>) {
+        val currentSelectedId = ExamAttemptStore.selectedExam.value?.id ?: return
+        exams.firstOrNull { it.id == currentSelectedId }?.let { updated ->
+            ExamAttemptStore.selectExam(updated.id, updated)
+        }
+    }
+
+    private fun parseBackendErrorMessage(e: HttpException): String? {
+        return runCatching {
+            val body = e.response()?.errorBody()?.string().orEmpty()
+            if (body.isBlank()) return@runCatching null
+            errorGson.fromJson(body, ApiResponse::class.java)?.message?.takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 }
 

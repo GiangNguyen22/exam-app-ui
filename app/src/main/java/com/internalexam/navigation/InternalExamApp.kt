@@ -38,6 +38,7 @@ import androidx.navigation.compose.rememberNavController
 import com.internalexam.data.ExamAttemptStore
 import com.internalexam.data.SessionManager
 import com.internalexam.model.mock.Role
+import com.internalexam.monitor.ProctoringEventBuffer
 import com.internalexam.ui.admin.AdminAuditLogScreen
 import com.internalexam.ui.admin.AdminDashboardScreen
 import com.internalexam.ui.admin.RolePermissionScreen
@@ -145,6 +146,8 @@ fun InternalExamApp() {
             composable(Routes.Login) { LoginScreen { role -> nav.navigate(role.startRoute()) { popUpTo(Routes.Login) { inclusive = true } } } }
             composable(Routes.Profile) {
                 ProfileScreen {
+                    ProctoringEventBuffer.stop(flushNow = false)
+                    ExamAttemptStore.reset()
                     SessionManager.clear()
                     nav.navigate(Routes.Login) {
                         popUpTo(Routes.Splash) { inclusive = true }
@@ -337,12 +340,13 @@ private fun Role.startRoute(): String = when (this) {
 
 @Composable
 private fun RoleBottomBar(nav: NavHostController, current: String) {
-    val activeRole = when {
+    if (current.isBlank() || current == Routes.Splash || current == Routes.Login) return
+
+    val activeRole = SessionManager.currentRole ?: when {
         current.startsWith("student") -> Role.STUDENT
         current.startsWith("teacher") -> Role.TEACHER
         current.startsWith("approver") -> Role.APPROVER
         current.startsWith("admin") -> Role.ADMIN
-        current == Routes.Profile -> SessionManager.currentRole
         else -> null
     } ?: return
 

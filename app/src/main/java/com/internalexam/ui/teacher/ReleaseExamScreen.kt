@@ -87,6 +87,7 @@ fun ReleaseExamScreen(
     val exam = ExamAttemptStore.selectedExam.value
     val groups by viewModel.groupsState.collectAsState()
     val releasesState by viewModel.releasesState.collectAsState()
+    val isOfflineReleases by viewModel.releasesOfflineFallback.collectAsState()
     val context = LocalContext.current
 
     if (exam == null) {
@@ -97,17 +98,17 @@ fun ReleaseExamScreen(
         return
     }
 
-    val startDt = remember(exam) { exam.startTime.parseExamDateTime() }
-    var startDateMillis by remember(exam) { mutableStateOf(startDt?.dateMillis ?: System.currentTimeMillis()) }
-    var startHour by remember(exam) { mutableIntStateOf(startDt?.hour ?: 8) }
-    var startMinute by remember(exam) { mutableIntStateOf(startDt?.minute ?: 0) }
+    val startDt = remember(exam.id) { exam.startTime.parseExamDateTime() }
+    var startDateMillis by remember(exam.id) { mutableStateOf(startDt?.dateMillis ?: System.currentTimeMillis()) }
+    var startHour by remember(exam.id) { mutableIntStateOf(startDt?.hour ?: 8) }
+    var startMinute by remember(exam.id) { mutableIntStateOf(startDt?.minute ?: 0) }
 
-    val endDt = remember(exam) { exam.endTime.parseExamDateTime() }
-    var endDateMillis by remember(exam) { mutableStateOf(endDt?.dateMillis ?: System.currentTimeMillis() + 7_200_000L) }
-    var endHour by remember(exam) { mutableIntStateOf(endDt?.hour ?: 17) }
-    var endMinute by remember(exam) { mutableIntStateOf(endDt?.minute ?: 0) }
+    val endDt = remember(exam.id) { exam.endTime.parseExamDateTime() }
+    var endDateMillis by remember(exam.id) { mutableStateOf(endDt?.dateMillis ?: System.currentTimeMillis() + 7_200_000L) }
+    var endHour by remember(exam.id) { mutableIntStateOf(endDt?.hour ?: 17) }
+    var endMinute by remember(exam.id) { mutableIntStateOf(endDt?.minute ?: 0) }
 
-    var selectedGroupIds by remember(exam) { mutableStateOf(exam.groupIds.orEmpty().toSet()) }
+    var selectedGroupIds by remember(exam.id) { mutableStateOf(exam.groupIds.orEmpty().toSet()) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -128,6 +129,10 @@ fun ReleaseExamScreen(
 
     AppBackground {
         ExamTopBar("Quản lý phát hành & Thu hồi", onBack)
+
+        if (isOfflineReleases) {
+            InfoBanner(AppConstants.MSG_OFFLINE_DEMO_RELEASE, AppAmber, Icons.Default.Warning)
+        }
 
         Column(
             modifier = Modifier
@@ -239,8 +244,11 @@ fun ReleaseExamScreen(
                         }
                     }
 
-                    val hasActiveReleases = releases.any { it.status == "ACTIVE" || it.status == "SCHEDULED" }
-                    if (hasActiveReleases || exam.status == ExamWorkflowStatus.APPROVED) {
+                    val hasActiveReleases = releases.any {
+                        it.status.equals(ExamWorkflowStatus.RELEASED, ignoreCase = true) ||
+                            it.status.equals(ExamWorkflowStatus.SCHEDULED, ignoreCase = true)
+                    }
+                    if (hasActiveReleases || exam.status.equals(ExamWorkflowStatus.APPROVED, ignoreCase = true)) {
                         OutlinedButton(
                             onClick = { revokeTarget = ReleaseRevokeTarget.ALL_RELEASES to null },
                             modifier = Modifier.fillMaxWidth(),
@@ -342,7 +350,8 @@ private fun ReleaseItemCard(
     onRevoke: () -> Unit
 ) {
     val (statusLabel, statusColor) = workflowStatusMeta(release.status)
-    val canRevoke = release.status == "ACTIVE" || release.status == "SCHEDULED"
+    val canRevoke = release.status.equals(ExamWorkflowStatus.RELEASED, ignoreCase = true) ||
+        release.status.equals(ExamWorkflowStatus.SCHEDULED, ignoreCase = true)
 
     Card(
         shape = MaterialTheme.shapes.large,

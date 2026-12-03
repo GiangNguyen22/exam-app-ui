@@ -7,9 +7,13 @@ import com.internalexam.data.ExamWorkflowStatus
 import com.internalexam.data.SessionManager
 import com.internalexam.data.auth.backendName
 import com.internalexam.data.auth.toAppRole
+import com.internalexam.data.network.AnswerOptionResponse
+import com.internalexam.data.network.ExamQuestionResponse
+import com.internalexam.data.security.KeystoreCryptoManager
 import com.internalexam.model.mock.Role
 import com.internalexam.monitor.ProctoringEventBuffer
 import com.internalexam.monitor.SecurityEventType
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -17,7 +21,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class ClientSecurityBufferAndRoleTest {
 
@@ -70,14 +76,16 @@ class ClientSecurityBufferAndRoleTest {
         }
     }
 
+    private lateinit var sessionPrefs: InMemorySharedPreferences
     private lateinit var attemptPrefs: InMemorySharedPreferences
     private lateinit var bufferPrefs: InMemorySharedPreferences
 
     @Before
     fun setUp() {
+        sessionPrefs = InMemorySharedPreferences()
         attemptPrefs = InMemorySharedPreferences()
         bufferPrefs = InMemorySharedPreferences()
-        SessionManager.resetForTesting(InMemorySharedPreferences())
+        SessionManager.resetForTesting(sessionPrefs)
         ExamAttemptStore.resetForTesting(attemptPrefs)
         ProctoringEventBuffer.resetForTesting(bufferPrefs, testExamId = 77L)
     }
@@ -162,7 +170,186 @@ class ClientSecurityBufferAndRoleTest {
 
         assertTrue(ExamWorkflowStatus.isReleasable(ExamWorkflowStatus.APPROVED))
         assertTrue(ExamWorkflowStatus.isReleasable(ExamWorkflowStatus.RELEASED))
-        assertTrue(ExamWorkflowStatus.isReleasable(ExamWorkflowStatus.REVOKED))
+        assertFalse(ExamWorkflowStatus.isReleasable(ExamWorkflowStatus.REVOKED))
         assertFalse(ExamWorkflowStatus.isReleasable(ExamWorkflowStatus.DRAFT))
+    }
+
+    @Test
+    fun testProctoringEventBufferRetainsUnsentEventsOnFailureAndLargeBatch() = runBlocking {
+        // Push 25 events (> MAX_BATCH_SIZE = 20) using non-immediate event types
+        repeat(25) { idx ->
+            ProctoringEventBuffer.push(SecurityEventType.APP_BACKGROUND, "event-$idx")
+        }
+        assertEquals(25, ProctoringEventBuffer.getPendingCountForTesting())
+
+        // Without auth header, flushAndClear must NOT wipe unsent events
+        ProctoringEventBuffer.flushAndClear(77L)
+        assertEquals(25, ProctoringEventBuffer.getPendingCountForTesting())
+        assertNotNull(ProctoringEventBuffer.rawStoredPayloadForTesting())
+
+        // With auth header, fail after first 5 uploads -> only 5 removed, 20 retained
+        SessionManager.saveSession("jwt-token", Role.STUDENT)
+        val uploadedDetails = mutableListOf<String?>()
+        val attempts = AtomicInteger(0)
+        ProctoringEventBuffer.setEventUploaderForTesting { _, _, event ->
+            val currentAttempt = attempts.incrementAndGet()
+            if (currentAttempt > 5) {
+                throw IOException("Simulated network error")
+            }
+            uploadedDetails.add(event.details)
+        }
+
+        ProctoringEventBuffer.flushAndClear(77L)
+        assertEquals(5, uploadedDetails.size)
+        assertEquals(20, ProctoringEventBuffer.getPendingCountForTesting())
+        val remainingAfterPartial = ProctoringEventBuffer.loadEventsForTesting()
+        assertEquals("event-5", remainingAfterPartial.first().details)
+        assertEquals("event-24", remainingAfterPartial.last().details)
+
+        // Once network recovers, flushAndClear uploads all remaining batches and clears
+        ProctoringEventBuffer.setEventUploaderForTesting { _, _, event ->
+            uploadedDetails.add(event.details)
+        }
+        ProctoringEventBuffer.flushAndClear(77L)
+        assertEquals(25, uploadedDetails.size)
+        assertEquals(0, ProctoringEventBuffer.getPendingCountForTesting())
+        assertNull(ProctoringEventBuffer.rawStoredPayloadForTesting())
+    }
+
+    @Test
+    fun testProctoringEventBufferPreservesAlertCountOnSameExamAndClearsExamIdOnStop() {
+        ProctoringEventBuffer.setEventUploaderForTesting { _, _, _ -> }
+        ProctoringEventBuffer.start(77L)
+        ProctoringEventBuffer.push(SecurityEventType.APP_BACKGROUND, "bg1")
+        ProctoringEventBuffer.push(SecurityEventType.SCREENSHOT_ATTEMPT, "ss1")
+        assertEquals(2, ProctoringEventBuffer.sessionAlertCount.value)
+
+        // Returning to same exam (e.g. Submit -> Taking) must preserve sessionAlertCount
+        ProctoringEventBuffer.start(77L)
+        assertEquals(2, ProctoringEventBuffer.sessionAlertCount.value)
+
+        // Stopping with flushNow=true must clear examId so subsequent pushes are ignored
+        val beforeStop = ProctoringEventBuffer.getPendingCountForTesting()
+        ProctoringEventBuffer.stop(flushNow = true)
+        ProctoringEventBuffer.push(SecurityEventType.APP_BACKGROUND, "after-stop")
+        assertEquals(beforeStop, ProctoringEventBuffer.getPendingCountForTesting())
+
+        // Starting a different exam resets sessionAlertCount
+        ProctoringEventBuffer.start(88L)
+        assertEquals(0, ProctoringEventBuffer.sessionAlertCount.value)
+        ProctoringEventBuffer.stop(flushNow = false)
+    }
+
+    @Test
+    fun testPendingSubmissionPreservesAnswersAcrossReloadAndResetClearsQuestions() {
+        val questions = listOf(
+            ExamQuestionResponse(
+                examQuestionId = 1L,
+                questionId = 12L,
+                orderIndex = 1,
+                score = "5.0",
+                subjectId = 1L,
+                topicId = 1L,
+                content = "Choice question",
+                imageUrl = null,
+                type = "SINGLE_CHOICE",
+                difficulty = "EASY",
+                answers = listOf(AnswerOptionResponse(888L, "Option A", null, null))
+            ),
+            ExamQuestionResponse(
+                examQuestionId = 2L,
+                questionId = 13L,
+                orderIndex = 2,
+                score = "5.0",
+                subjectId = 1L,
+                topicId = 1L,
+                content = "Fill blank question",
+                imageUrl = null,
+                type = "FILL_BLANK",
+                difficulty = "MEDIUM",
+                answers = emptyList()
+            )
+        )
+
+        ExamAttemptStore.selectExam(77L)
+        ExamAttemptStore.setBackendQuestions(questions)
+        ExamAttemptStore.ensureAttemptDeadline(45)
+        ExamAttemptStore.selectBackendAnswer(questionId = 12L, answerId = 888L, type = "SINGLE_CHOICE")
+        ExamAttemptStore.setFillAnswer(questionId = 13L, value = "RESTORED_FILL_42")
+        ExamAttemptStore.savePendingSubmission(examId = 77L, note = "OFFLINE_NOTE")
+
+        // Simulate full process kill + restart (backendQuestions is now empty)
+        ExamAttemptStore.resetForTesting(attemptPrefs)
+        assertTrue(ExamAttemptStore.backendQuestions.value.isEmpty())
+        assertTrue(ExamAttemptStore.restoreState())
+        assertTrue(ExamAttemptStore.backendQuestions.value.isEmpty())
+
+        val pending = ExamAttemptStore.getPendingSubmission()
+        assertNotNull(pending)
+        assertEquals(77L, pending!!.examId)
+        assertEquals("OFFLINE_NOTE", pending.note)
+        assertEquals(2, pending.answers.size)
+        assertEquals(listOf(888L), pending.answers.first { it.questionId == 12L }.selectedAnswerIds)
+        assertEquals("RESTORED_FILL_42", pending.answers.first { it.questionId == 13L }.fillContent)
+
+        // reset() must also clear backendQuestions in memory
+        ExamAttemptStore.setBackendQuestions(questions)
+        assertEquals(2, ExamAttemptStore.backendQuestions.value.size)
+        ExamAttemptStore.reset()
+        assertTrue(ExamAttemptStore.backendQuestions.value.isEmpty())
+    }
+
+    @Test
+    fun testRestoreStateHandlesMalformedKeysAndClearsCorruptedState() {
+        // Non-numeric keys in JSON should not throw NumberFormatException
+        val jsonWithBadKey = """{"selectedAnswers":{"not_a_long":["1"],"12":["888"]},"fillAnswers":{"bad":"x"},"answerSavedAt":{"bad":10},"attemptEndAtMillis":null,"backendExamId":77,"selectedExam":null}"""
+        attemptPrefs.edit().putString("saved_state", jsonWithBadKey).apply()
+        assertTrue(ExamAttemptStore.restoreState())
+        assertEquals(setOf("888"), ExamAttemptStore.selectedAnswerIds(12L))
+
+        // Corrupted ciphertext/payload must return false and wipe saved_state
+        attemptPrefs.edit().putString("saved_state", AppConstants.BASE64_ENC_PREFIX + "corrupted-ciphertext").apply()
+        assertFalse(ExamAttemptStore.restoreState())
+        assertNull(ExamAttemptStore.rawSavedStatePayloadForTesting())
+    }
+
+    @Test
+    fun testSessionManagerClearWipesExamAttemptAndProctoringPrefs() {
+        SessionManager.saveSession("token-abc", "refresh-xyz", Role.STUDENT)
+        ExamAttemptStore.selectExam(77L)
+        ExamAttemptStore.setBackendQuestions(
+            listOf(
+                ExamQuestionResponse(1L, 12L, 1, "5", 1L, 1L, "Q", null, "SINGLE_CHOICE", "EASY", emptyList())
+            )
+        )
+        ExamAttemptStore.selectBackendAnswer(12L, 888L, "SINGLE_CHOICE")
+        ExamAttemptStore.savePendingSubmission(77L, "PENDING")
+        ProctoringEventBuffer.push(SecurityEventType.APP_BACKGROUND, "bg")
+
+        assertNotNull(ExamAttemptStore.rawSavedStatePayloadForTesting())
+        assertNotNull(ExamAttemptStore.rawPendingSubmitPayloadForTesting())
+        assertNotNull(ProctoringEventBuffer.rawStoredPayloadForTesting())
+
+        SessionManager.clear()
+
+        assertNull(SessionManager.accessToken)
+        assertNull(SessionManager.refreshToken)
+        assertNull(SessionManager.currentRole)
+        assertTrue(sessionPrefs.all.isEmpty())
+        assertNull(ExamAttemptStore.rawSavedStatePayloadForTesting())
+        assertNull(ExamAttemptStore.rawPendingSubmitPayloadForTesting())
+        assertFalse(ExamAttemptStore.hasPendingSubmission())
+        assertTrue(ExamAttemptStore.backendQuestions.value.isEmpty())
+        assertEquals(0, ProctoringEventBuffer.getPendingCountForTesting())
+        assertNull(ProctoringEventBuffer.rawStoredPayloadForTesting())
+    }
+
+    @Test
+    fun testKeystoreCryptoManagerAadDomainSeparation() {
+        val secret = "sensitive-payload-123"
+        val encrypted = KeystoreCryptoManager.encrypt(secret, associatedData = "domain:a")
+        assertEquals(secret, KeystoreCryptoManager.decrypt(encrypted, associatedData = "domain:a"))
+        assertNull(KeystoreCryptoManager.decrypt(encrypted, associatedData = "domain:b"))
+        assertNull(KeystoreCryptoManager.decrypt(encrypted))
     }
 }

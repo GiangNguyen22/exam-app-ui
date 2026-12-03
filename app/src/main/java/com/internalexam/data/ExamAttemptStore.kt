@@ -18,6 +18,8 @@ import com.internalexam.model.mock.QuestionType
 object ExamAttemptStore {
     private const val PREFS_NAME = "exam_attempt_v2"
     private const val KEY_SAVED_STATE = "saved_state"
+    private const val AAD_SAVED_STATE = "exam_attempt:saved_state"
+    private const val AAD_PENDING_SUBMIT = "exam_attempt:pending_submit"
 
     private val gson = Gson()
     private var prefs: android.content.SharedPreferences? = null
@@ -61,7 +63,7 @@ object ExamAttemptStore {
             selectedExam = selectedExam.value
         )
         val plainJson = gson.toJson(data)
-        val encrypted = AppConstants.BASE64_ENC_PREFIX + KeystoreCryptoManager.encrypt(plainJson)
+        val encrypted = AppConstants.BASE64_ENC_PREFIX + KeystoreCryptoManager.encrypt(plainJson, AAD_SAVED_STATE)
         p.edit().putString(KEY_SAVED_STATE, encrypted).apply()
     }
 
@@ -71,22 +73,59 @@ object ExamAttemptStore {
     fun restoreState(): Boolean {
         val p = prefs ?: return false
         val stored = p.getString(KEY_SAVED_STATE, null) ?: return false
-        val json = decryptJson(stored) ?: return false
+        val json = decryptJson(stored, AAD_SAVED_STATE) ?: run {
+            clearSavedState()
+            return false
+        }
         val type = object : TypeToken<ExamSavedState>() {}.type
         val data: ExamSavedState = try {
             gson.fromJson(json, type)
         } catch (_: Exception) {
             null
-        } ?: return false
+        } ?: run {
+            clearSavedState()
+            return false
+        }
+
+        @Suppress("USELESS_ELVIS")
+        val rawSelected = data.selectedAnswers ?: run {
+            clearSavedState()
+            return false
+        }
+        @Suppress("USELESS_ELVIS")
+        val rawFill = data.fillAnswers ?: run {
+            clearSavedState()
+            return false
+        }
+        @Suppress("USELESS_ELVIS")
+        val rawSavedAt = data.answerSavedAt ?: run {
+            clearSavedState()
+            return false
+        }
 
         selectedAnswers.clear()
-        data.selectedAnswers.forEach { (k, v) -> selectedAnswers[k.toLong()] = v.toSet() }
+        rawSelected.forEach { (k, v) ->
+            val qid = k.toLongOrNull()
+            if (qid != null && v != null) {
+                selectedAnswers[qid] = v.toSet()
+            }
+        }
 
         fillAnswers.clear()
-        data.fillAnswers.forEach { (k, v) -> fillAnswers[k.toLong()] = v }
+        rawFill.forEach { (k, v) ->
+            val qid = k.toLongOrNull()
+            if (qid != null && v != null) {
+                fillAnswers[qid] = v
+            }
+        }
 
         answerSavedAt.clear()
-        data.answerSavedAt.forEach { (k, v) -> answerSavedAt[k.toLong()] = v }
+        rawSavedAt.forEach { (k, v) ->
+            val qid = k.toLongOrNull()
+            if (qid != null && v != null) {
+                answerSavedAt[qid] = v
+            }
+        }
 
         attemptEndAtMillis = data.attemptEndAtMillis
         backendExamId = data.backendExamId
@@ -113,10 +152,14 @@ object ExamAttemptStore {
 
     private const val KEY_PENDING_SUBMIT = "pending_submit"
 
-    fun savePendingSubmission(examId: Long, note: String) {
+    fun savePendingSubmission(
+        examId: Long,
+        note: String,
+        answers: List<ExamAnswerSubmitRequest> = backendSubmitAnswers()
+    ) {
         val p = prefs ?: return
-        val data = PendingSubmission(examId = examId, note = note)
-        val encrypted = AppConstants.BASE64_ENC_PREFIX + KeystoreCryptoManager.encrypt(gson.toJson(data))
+        val data = PendingSubmission(examId = examId, note = note, answers = answers)
+        val encrypted = AppConstants.BASE64_ENC_PREFIX + KeystoreCryptoManager.encrypt(gson.toJson(data), AAD_PENDING_SUBMIT)
         p.edit().putString(KEY_PENDING_SUBMIT, encrypted).apply()
     }
 
@@ -127,21 +170,36 @@ object ExamAttemptStore {
     fun getPendingSubmission(): PendingSubmission? {
         val p = prefs ?: return null
         val stored = p.getString(KEY_PENDING_SUBMIT, null) ?: return null
-        val json = decryptJson(stored) ?: return null
-        return try { gson.fromJson(json, PendingSubmission::class.java) } catch (_: Exception) { null }
+        val json = decryptJson(stored, AAD_PENDING_SUBMIT) ?: run {
+            clearPendingSubmission()
+            return null
+        }
+        val parsed = try {
+            gson.fromJson(json, PendingSubmission::class.java)
+        } catch (_: Exception) {
+            null
+        } ?: run {
+            clearPendingSubmission()
+            return null
+        }
+        @Suppress("USELESS_ELVIS")
+        return parsed.copy(answers = parsed.answers ?: emptyList())
     }
 
     fun clearPendingSubmission() {
         prefs?.edit()?.remove(KEY_PENDING_SUBMIT)?.apply()
     }
 
-    private fun decryptJson(stored: String): String? {
+    private fun decryptJson(stored: String, associatedData: String): String? {
         return when {
             stored.startsWith(AppConstants.BASE64_ENC_PREFIX) -> {
-                KeystoreCryptoManager.decrypt(stored.removePrefix(AppConstants.BASE64_ENC_PREFIX))
+                KeystoreCryptoManager.decrypt(
+                    stored.removePrefix(AppConstants.BASE64_ENC_PREFIX),
+                    associatedData
+                )
             }
             stored.trimStart().startsWith("{") -> stored
-            else -> KeystoreCryptoManager.decrypt(stored)
+            else -> KeystoreCryptoManager.decrypt(stored, associatedData)
         }
     }
 
@@ -320,6 +378,8 @@ object ExamAttemptStore {
         selectedAnswers.clear()
         fillAnswers.clear()
         answerSavedAt.clear()
+        backendQuestions.value = emptyList()
+        selectedQuestion.value = null
         attemptEndAtMillis = null
         clearSavedState()
         clearPendingSubmission()
@@ -357,5 +417,6 @@ internal data class ExamSavedState(
 
 data class PendingSubmission(
     val examId: Long,
-    val note: String
+    val note: String,
+    val answers: List<ExamAnswerSubmitRequest> = emptyList()
 )
