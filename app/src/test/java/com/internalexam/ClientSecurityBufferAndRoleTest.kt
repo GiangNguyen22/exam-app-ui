@@ -12,6 +12,7 @@ import com.internalexam.data.network.ExamQuestionResponse
 import com.internalexam.data.security.KeystoreCryptoManager
 import com.internalexam.model.mock.Role
 import com.internalexam.monitor.ProctoringEventBuffer
+import com.internalexam.monitor.ProctoringStompClient
 import com.internalexam.monitor.SecurityEventType
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -172,6 +173,18 @@ class ClientSecurityBufferAndRoleTest {
         assertTrue(ExamWorkflowStatus.isReleasable(ExamWorkflowStatus.RELEASED))
         assertFalse(ExamWorkflowStatus.isReleasable(ExamWorkflowStatus.REVOKED))
         assertFalse(ExamWorkflowStatus.isReleasable(ExamWorkflowStatus.DRAFT))
+    }
+
+    @Test
+    fun testProctoringStompWsUrlResolution() {
+        assertEquals(
+            "ws://10.0.2.2:8080/ws-proctoring",
+            ProctoringStompClient.buildWsUrl("http://10.0.2.2:8080/")
+        )
+        assertEquals(
+            "wss://api.internalexam.com/ws-proctoring",
+            ProctoringStompClient.buildWsUrl("https://api.internalexam.com")
+        )
     }
 
     @Test
