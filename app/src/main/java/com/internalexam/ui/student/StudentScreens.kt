@@ -99,6 +99,7 @@ import com.internalexam.data.network.ExamSubmitRequest
 import com.internalexam.data.network.ProctorAlertResponse
 import com.internalexam.model.mock.NetworkState
 import com.internalexam.monitor.AppLifecycleMonitor
+import com.internalexam.monitor.KioskModeManager
 import com.internalexam.monitor.NetworkMonitor
 import com.internalexam.monitor.ProctoringEventBuffer
 import com.internalexam.monitor.ProctoringStompClient
@@ -568,9 +569,14 @@ fun ExamTakingScreen(
                     loadMessage = response.message.ifBlank { "Đề thi này chưa có câu hỏi." }
                 }
             } catch (exception: HttpException) {
+                val rawBody = runCatching { exception.response()?.errorBody()?.string() }.getOrNull().orEmpty()
                 loadMessage = when (exception.code()) {
                     409 -> "Đề thi đã bị thu hồi hoặc vi phạm tính toàn vẹn dữ liệu."
-                    403 -> "Đề thi chưa được phát hành cho lớp của bạn hoặc ngoài khung giờ thi."
+                    403 -> if (rawBody.contains("thiết bị", ignoreCase = true) || rawBody.contains("device", ignoreCase = true)) {
+                        AppConstants.MSG_DEVICE_MISMATCH
+                    } else {
+                        "Đề thi chưa được phát hành cho lớp của bạn hoặc ngoài khung giờ thi."
+                    }
                     else -> "Không tải được câu hỏi (mã lỗi ${exception.code()})."
                 }
             } catch (exception: Exception) {
@@ -646,12 +652,20 @@ fun ExamTakingScreen(
 
     DisposableEffect(activity, lifecycleOwner) {
         ScreenCaptureManager.enforceFlagSecure(activity)
+        KioskModeManager.startKioskMode(activity)
         ScreenCaptureManager.registerScreenCaptureDetection(activity) {
             securityWarning = AppConstants.MSG_SCREENSHOT_WARNING
         }
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 navigatingToSubmit = false
+                if (KioskModeManager.checkUnexpectedExit(activity)) {
+                    ProctoringEventBuffer.push(
+                        SecurityEventType.KIOSK_EXITED,
+                        "Thí sinh đã thoát chế độ khóa màn hình thi (Lock Task Mode)"
+                    )
+                    securityWarning = AppConstants.MSG_KIOSK_EXIT_WARNING
+                }
             }
             if (event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_PAUSE) {
                 ScreenCaptureManager.clearClipboard(context)
@@ -668,6 +682,7 @@ fun ExamTakingScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             if (!navigatingToSubmit) {
+                KioskModeManager.stopKioskMode(activity)
                 ScreenCaptureManager.unregisterScreenCaptureDetection(activity)
                 ScreenCaptureManager.clearClipboard(context)
                 AppLifecycleMonitor.stop()
@@ -986,6 +1001,7 @@ fun SubmitConfirmationScreen(onConfirm: () -> Unit, onBack: () -> Unit) {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             if (!returningToExam) {
+                KioskModeManager.stopKioskMode(activity)
                 ScreenCaptureManager.unregisterScreenCaptureDetection(activity)
                 ScreenCaptureManager.clearClipboard(context)
                 AppLifecycleMonitor.stop()

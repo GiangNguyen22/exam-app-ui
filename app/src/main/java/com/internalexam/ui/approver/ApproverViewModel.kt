@@ -105,9 +105,9 @@ class ApproverViewModel : ViewModel() {
         }
     }
 
-    fun approveExam(examId: Long, comment: String? = null, onComplete: (Boolean, String?) -> Unit) {
+    fun approveExam(examId: Long, comment: String? = null, otpCode: String? = null, onComplete: (Boolean, String?) -> Unit) {
         performApprovalAction(onComplete) { auth ->
-            val res = ApiClient.approveExam(auth, examId, comment)
+            val res = ApiClient.approveExam(auth, examId, comment, otpCode)
             res.success to res.message
         }
     }

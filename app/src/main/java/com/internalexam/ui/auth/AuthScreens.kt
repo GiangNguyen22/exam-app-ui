@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -223,85 +224,160 @@ fun LoginScreen(
                 Text("Nhập tài khoản để tiếp tục", color = AppMuted, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(20.dp))
 
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = {
-                        username = it
-                        viewModel.clearError()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Tên đăng nhập / Mã học sinh") },
-                    singleLine = true,
-                    enabled = !state.isLoading,
-                    shape = MaterialTheme.shapes.medium
-                )
-                Spacer(Modifier.height(14.dp))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = {
-                        password = it
-                        viewModel.clearError()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Mật khẩu") },
-                    singleLine = true,
-                    enabled = !state.isLoading,
-                    shape = MaterialTheme.shapes.medium,
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showPassword = !showPassword }) {
-                            Icon(
-                                if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = "Ẩn/hiện mật khẩu"
+                if (state.mfaRequired) {
+                    var otpCode by remember { mutableStateOf("") }
+                    Text(
+                        "Xác thực 2 lớp (TOTP 2FA)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Nhập mã OTP 6 chữ số từ ứng dụng Google Authenticator để hoàn tất đăng nhập.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppMuted
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = otpCode,
+                        onValueChange = {
+                            if (it.length <= 6 && it.all(Char::isDigit)) {
+                                otpCode = it
+                                viewModel.clearError()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Mã OTP (6 chữ số)") },
+                        singleLine = true,
+                        enabled = !state.isLoading,
+                        shape = MaterialTheme.shapes.medium
+                    )
+                    if (state.errorMessage != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(color = AppRed.copy(alpha = 0.08f), shape = MaterialTheme.shapes.small) {
+                            Text(
+                                state.errorMessage.orEmpty(),
+                                color = AppRed,
+                                modifier = Modifier.padding(12.dp),
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         }
                     }
-                )
-
-                if (state.errorMessage != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Surface(color = AppRed.copy(alpha = 0.08f), shape = MaterialTheme.shapes.small) {
-                        Text(
-                            state.errorMessage.orEmpty(),
-                            color = AppRed,
-                            modifier = Modifier.padding(12.dp),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
-                Spacer(Modifier.height(20.dp))
-
-                Button(
-                    onClick = {
-                        if (!state.isLoading) {
-                            viewModel.login(username, password, onLogin)
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp),
-                    shape = MaterialTheme.shapes.medium,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White),
-                    contentPadding = PaddingValues(),
-                    enabled = !state.isLoading
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(
-                                if (state.isLoading) Brush.horizontalGradient(listOf(AppMuted, AppMuted)) else ButtonGradient,
-                                MaterialTheme.shapes.medium
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (state.isLoading) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(10.dp))
-                                Text("Đang đăng nhập...", fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(18.dp))
+                    Button(
+                        onClick = {
+                            if (!state.isLoading) {
+                                viewModel.verifyMfaLogin(otpCode, onLogin)
                             }
-                        } else {
-                            Text("Đăng nhập", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White),
+                        contentPadding = PaddingValues(),
+                        enabled = !state.isLoading && otpCode.length == 6
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    if (state.isLoading || otpCode.length != 6) Brush.horizontalGradient(listOf(AppMuted, AppMuted)) else ButtonGradient,
+                                    MaterialTheme.shapes.medium
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(if (state.isLoading) "Đang xác thực..." else "Xác thực OTP", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = { viewModel.cancelMfaChallenge() },
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) {
+                        Text("Quay lại đăng nhập mật khẩu")
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = {
+                            username = it
+                            viewModel.clearError()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Tên đăng nhập / Mã học sinh") },
+                        singleLine = true,
+                        enabled = !state.isLoading,
+                        shape = MaterialTheme.shapes.medium
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = {
+                            password = it
+                            viewModel.clearError()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Mật khẩu") },
+                        singleLine = true,
+                        enabled = !state.isLoading,
+                        shape = MaterialTheme.shapes.medium,
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showPassword = !showPassword }) {
+                                Icon(
+                                    if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = "Ẩn/hiện mật khẩu"
+                                )
+                            }
+                        }
+                    )
+
+                    if (state.errorMessage != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(color = AppRed.copy(alpha = 0.08f), shape = MaterialTheme.shapes.small) {
+                            Text(
+                                state.errorMessage.orEmpty(),
+                                color = AppRed,
+                                modifier = Modifier.padding(12.dp),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+
+                    Button(
+                        onClick = {
+                            if (!state.isLoading) {
+                                viewModel.login(username, password, onLogin)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White),
+                        contentPadding = PaddingValues(),
+                        enabled = !state.isLoading
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    if (state.isLoading) Brush.horizontalGradient(listOf(AppMuted, AppMuted)) else ButtonGradient,
+                                    MaterialTheme.shapes.medium
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (state.isLoading) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Đang đăng nhập...", fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                Text("Đăng nhập", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            }
                         }
                     }
                 }

@@ -16,7 +16,9 @@ import retrofit2.HttpException
 data class AuthUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
-    val userRole: Role? = null
+    val userRole: Role? = null,
+    val mfaRequired: Boolean = false,
+    val mfaChallengeToken: String? = null
 )
 
 class AuthViewModel : ViewModel() {
@@ -49,12 +51,23 @@ class AuthViewModel : ViewModel() {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
             try {
                 val response = ApiClient.login(LoginRequest(username.trim(), password))
-                val token = response.data?.accessToken
-                val role = response.data?.roles.toAppRole()
+                val data = response.data
+                if (response.success && data?.mfaRequired == true && !data.mfaChallengeToken.isNullOrBlank()) {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        mfaRequired = true,
+                        mfaChallengeToken = data.mfaChallengeToken,
+                        errorMessage = null
+                    )
+                    return@launch
+                }
+
+                val token = data?.accessToken
+                val role = data?.roles.toAppRole()
 
                 if (response.success && !token.isNullOrBlank() && role != null) {
-                    SessionManager.saveSession(token, response.data?.refreshToken, role)
-                    _uiState.value = _uiState.value.copy(isLoading = false, userRole = role)
+                    SessionManager.saveSession(token, data?.refreshToken, role)
+                    _uiState.value = _uiState.value.copy(isLoading = false, userRole = role, mfaRequired = false, mfaChallengeToken = null)
                     onLoginSuccess(role)
                 } else if (response.success && !token.isNullOrBlank()) {
                     _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = "Tài khoản của bạn chưa được gán vai trò")
@@ -65,6 +78,7 @@ class AuthViewModel : ViewModel() {
             } catch (exception: HttpException) {
                 val msg = when (exception.code()) {
                     401, 403 -> "Tên đăng nhập hoặc mật khẩu không chính xác"
+                    429 -> "Quá nhiều yêu cầu. Vui lòng thử lại sau 1 phút."
                     else -> "Đăng nhập thất bại. Vui lòng thử lại sau."
                 }
                 _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = msg)
@@ -75,6 +89,54 @@ class AuthViewModel : ViewModel() {
                 )
             }
         }
+    }
+
+    fun verifyMfaLogin(otpCode: String, onLoginSuccess: (Role) -> Unit) {
+        val challengeToken = _uiState.value.mfaChallengeToken
+        if (challengeToken.isNullOrBlank()) {
+            _uiState.value = _uiState.value.copy(mfaRequired = false, errorMessage = "Phiên MFA đã hết hạn. Vui lòng đăng nhập lại.")
+            return
+        }
+        if (otpCode.trim().length != 6) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Vui lòng nhập đủ 6 chữ số mã OTP.")
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
+            try {
+                val response = ApiClient.verifyMfaLogin(challengeToken, otpCode.trim())
+                val data = response.data
+                val token = data?.accessToken
+                val role = data?.roles.toAppRole()
+                if (response.success && !token.isNullOrBlank() && role != null) {
+                    SessionManager.saveSession(token, data?.refreshToken, role)
+                    _uiState.value = _uiState.value.copy(isLoading = false, userRole = role, mfaRequired = false, mfaChallengeToken = null)
+                    onLoginSuccess(role)
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        errorMessage = response.message.ifBlank { "Xác thực OTP thất bại." }
+                    )
+                }
+            } catch (exception: HttpException) {
+                val msg = when (exception.code()) {
+                    401 -> "Mã OTP không chính xác hoặc đã hết hạn."
+                    429 -> "Quá nhiều yêu cầu. Vui lòng thử lại sau 1 phút."
+                    else -> "Xác thực OTP thất bại (mã ${exception.code()})."
+                }
+                _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = msg)
+            } catch (exception: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    errorMessage = "Không thể xác thực OTP lúc này. Vui lòng kiểm tra kết nối."
+                )
+            }
+        }
+    }
+
+    fun cancelMfaChallenge() {
+        _uiState.value = _uiState.value.copy(mfaRequired = false, mfaChallengeToken = null, errorMessage = null)
     }
 
     fun clearError() {

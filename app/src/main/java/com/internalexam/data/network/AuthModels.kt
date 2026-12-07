@@ -13,10 +13,27 @@ data class ApiResponse<T>(
 )
 
 data class LoginResponse(
-    val accessToken: String,
+    val accessToken: String? = null,
     val refreshToken: String? = null,
     val tokenType: String = "Bearer",
-    val roles: List<String>? = null
+    val roles: List<String>? = null,
+    val mfaRequired: Boolean = false,
+    val mfaChallengeToken: String? = null
+)
+
+data class MfaSetupResponse(
+    val secret: String? = null,
+    val otpAuthUri: String? = null,
+    val mfaEnabled: Boolean = false
+)
+
+data class MfaCodeRequest(
+    val code: String
+)
+
+data class MfaLoginVerifyRequest(
+    val mfaChallengeToken: String,
+    val code: String
 )
 
 data class RefreshTokenRequest(
@@ -296,7 +313,8 @@ data class UserProfileResponse(
     val studentId: String?,
     val employeeCode: String?,
     val status: String?,
-    val roles: List<String>?
+    val roles: List<String>?,
+    val mfaEnabled: Boolean? = false
 )
 
 data class UserCreateRequest(
@@ -348,6 +366,8 @@ data class AuditLogResponse(
     val resourceId: Long?,
     val result: String?,
     val reason: String?,
+    val description: String? = null,
+    val meta: Map<String, Any?>? = null,
     val createdAt: String?
 )
 
@@ -435,7 +455,8 @@ data class AiExplainResponse(
 )
 
 data class ExamApprovalRequest(
-    val comment: String? = null
+    val comment: String? = null,
+    val otpCode: String? = null
 )
 
 data class ExamVersionResponse(

@@ -29,6 +29,8 @@ object AppConstants {
     const val MIN_SPLIT_SCREEN_WIDTH_RATIO = 0.72f
     const val MIN_SPLIT_SCREEN_HEIGHT_RATIO = 0.65f
     const val BASE64_ENC_PREFIX = "ENC_V1:"
+    const val HEADER_DEVICE_ID = "X-Device-Id"
+    const val MIN_DEVICE_ID_LENGTH = 16
 
     const val ERR_REJECTION_COMMENT_TOO_SHORT =
         "Vui lòng nhập lý do từ chối / yêu cầu sửa tối thiểu $MIN_REJECTION_COMMENT_LENGTH ký tự."
@@ -41,4 +43,6 @@ object AppConstants {
     const val MSG_CLIPBOARD_CLEARED = "Bộ nhớ tạm đã được làm sạch để bảo vệ nội dung đề thi."
     const val MSG_SCREENSHOT_WARNING = "Cảnh báo bảo mật: Phát hiện thao tác chụp màn hình và đã ghi nhận sự kiện giám sát."
     const val MSG_SPLIT_SCREEN_WARNING = "Cảnh báo bảo mật: Không sử dụng chế độ chia đôi màn hình khi đang thi."
+    const val MSG_KIOSK_EXIT_WARNING = "Cảnh báo bảo mật: Phát hiện thoát chế độ khóa màn hình thi (Lock Task Mode)."
+    const val MSG_DEVICE_MISMATCH = "Phiên làm bài đã được gắn với một thiết bị khác. Không thể truy cập từ thiết bị này."
 }

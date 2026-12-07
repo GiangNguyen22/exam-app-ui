@@ -10,6 +10,7 @@ import retrofit2.http.Path
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.DELETE
+import retrofit2.http.Query
 
 interface AuthApi {
     @POST("api/auth/login")
@@ -23,6 +24,28 @@ interface AuthApi {
         @Header("Authorization") authorization: String?,
         @Body request: LogoutRequest?
     ): ApiResponse<Void>
+
+    @POST("api/auth/mfa/setup")
+    suspend fun setupMfa(
+        @Header("Authorization") authorization: String
+    ): ApiResponse<MfaSetupResponse>
+
+    @POST("api/auth/mfa/confirm")
+    suspend fun confirmMfa(
+        @Header("Authorization") authorization: String,
+        @Body request: MfaCodeRequest
+    ): ApiResponse<MfaSetupResponse>
+
+    @POST("api/auth/mfa/disable")
+    suspend fun disableMfa(
+        @Header("Authorization") authorization: String,
+        @Body request: MfaCodeRequest
+    ): ApiResponse<MfaSetupResponse>
+
+    @POST("api/auth/mfa/verify-login")
+    suspend fun verifyMfaLogin(
+        @Body request: MfaLoginVerifyRequest
+    ): ApiResponse<LoginResponse>
 
     @POST("api/questions")
     suspend fun createQuestion(
@@ -271,7 +294,9 @@ interface AuthApi {
 
     @GET("api/audit-logs")
     suspend fun getAuditLogs(
-        @Header("Authorization") authorization: String
+        @Header("Authorization") authorization: String,
+        @Query("action") action: String? = null,
+        @Query("resourceType") resourceType: String? = null
     ): ApiResponse<List<AuditLogResponse>>
 
     @POST("api/audit-logs")

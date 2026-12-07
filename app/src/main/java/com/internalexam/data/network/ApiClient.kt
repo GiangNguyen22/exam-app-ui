@@ -1,6 +1,9 @@
 package com.internalexam.data.network
 
 import com.internalexam.BuildConfig
+import com.internalexam.data.AppConstants
+import com.internalexam.data.security.DeviceIdentityProvider
+import okhttp3.Interceptor
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -42,7 +45,20 @@ object ApiClient {
         return urls
     }
 
+    private val deviceIdInterceptor = Interceptor { chain ->
+        val original = chain.request()
+        val requestWithDeviceId = if (original.header(AppConstants.HEADER_DEVICE_ID).isNullOrBlank()) {
+            original.newBuilder()
+                .header(AppConstants.HEADER_DEVICE_ID, DeviceIdentityProvider.getOrCreateDeviceId())
+                .build()
+        } else {
+            original
+        }
+        chain.proceed(requestWithDeviceId)
+    }
+
     private val httpClient = OkHttpClient.Builder()
+        .addInterceptor(deviceIdInterceptor)
         .authenticator(TokenAuthenticator())
         .connectTimeout(2, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -65,6 +81,22 @@ object ApiClient {
 
     suspend fun logout(authorization: String?, request: LogoutRequest?): ApiResponse<Void> {
         return callBackend { it.logout(authorization, request) }
+    }
+
+    suspend fun setupMfa(authorization: String): ApiResponse<MfaSetupResponse> {
+        return callBackend { it.setupMfa(authorization) }
+    }
+
+    suspend fun confirmMfa(authorization: String, code: String): ApiResponse<MfaSetupResponse> {
+        return callBackend { it.confirmMfa(authorization, MfaCodeRequest(code)) }
+    }
+
+    suspend fun disableMfa(authorization: String, code: String): ApiResponse<MfaSetupResponse> {
+        return callBackend { it.disableMfa(authorization, MfaCodeRequest(code)) }
+    }
+
+    suspend fun verifyMfaLogin(challengeToken: String, code: String): ApiResponse<LoginResponse> {
+        return callBackend { it.verifyMfaLogin(MfaLoginVerifyRequest(challengeToken, code)) }
     }
 
     suspend fun createQuestion(authorization: String, request: QuestionCreateRequest): ApiResponse<QuestionResponse> {
@@ -253,8 +285,12 @@ object ApiClient {
         return callBackend { it.removeGroupMember(authorization, groupId, userId) }
     }
 
-    suspend fun getAuditLogs(authorization: String): ApiResponse<List<AuditLogResponse>> {
-        return callBackend { it.getAuditLogs(authorization) }
+    suspend fun getAuditLogs(
+        authorization: String,
+        action: String? = null,
+        resourceType: String? = null
+    ): ApiResponse<List<AuditLogResponse>> {
+        return callBackend { it.getAuditLogs(authorization, action, resourceType) }
     }
 
     suspend fun createAuditLog(authorization: String, request: AuditLogCreateRequest): ApiResponse<AuditLogResponse> {
@@ -314,8 +350,8 @@ object ApiClient {
         return callBackend { it.startExamReview(authorization, examId, ExamApprovalRequest(comment)) }
     }
 
-    suspend fun approveExam(authorization: String, examId: Long, comment: String? = null): ApiResponse<ExamApprovalResponse> {
-        return callBackend { it.approveExam(authorization, examId, ExamApprovalRequest(comment)) }
+    suspend fun approveExam(authorization: String, examId: Long, comment: String? = null, otpCode: String? = null): ApiResponse<ExamApprovalResponse> {
+        return callBackend { it.approveExam(authorization, examId, ExamApprovalRequest(comment = comment, otpCode = otpCode)) }
     }
 
     suspend fun rejectExam(authorization: String, examId: Long, comment: String): ApiResponse<ExamApprovalResponse> {

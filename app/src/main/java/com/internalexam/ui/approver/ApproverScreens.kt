@@ -372,6 +372,7 @@ fun ApproverExamReviewScreen(
 
     if (approveDialogOpen) {
         var optionalComment by remember { mutableStateOf("") }
+        var otpCode by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { if (!actionInProgress) approveDialogOpen = false },
             title = { Text("Xác nhận phê duyệt đề thi", fontWeight = FontWeight.Bold) },
@@ -385,13 +386,24 @@ fun ApproverExamReviewScreen(
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2
                     )
+                    OutlinedTextField(
+                        value = otpCode,
+                        onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) otpCode = it },
+                        label = { Text("Mã OTP 2FA (nếu tài khoản đã bật 2FA)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             },
             confirmButton = {
                 Button(
                     enabled = !actionInProgress,
                     onClick = {
-                        viewModel.approveExam(examId, optionalComment.ifBlank { null }) { ok, msg ->
+                        viewModel.approveExam(
+                            examId,
+                            optionalComment.ifBlank { null },
+                            otpCode.ifBlank { null }
+                        ) { ok, msg ->
                             approveDialogOpen = false
                             Toast.makeText(
                                 context,
