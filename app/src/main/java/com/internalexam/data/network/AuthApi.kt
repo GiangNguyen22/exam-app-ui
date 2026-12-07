@@ -1,6 +1,7 @@
 package com.internalexam.data.network
 
 import okhttp3.MultipartBody
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
@@ -11,6 +12,7 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.DELETE
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 
 interface AuthApi {
     @POST("api/auth/login")
@@ -175,6 +177,20 @@ interface AuthApi {
         @Path("examId") examId: Long
     ): ApiResponse<ExamReportResponse>
 
+    @Streaming
+    @GET("api/results/exams/{examId}/report/export/excel")
+    suspend fun exportExamReportExcel(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long
+    ): ResponseBody
+
+    @Streaming
+    @GET("api/results/exams/{examId}/report/export/pdf")
+    suspend fun exportExamReportPdf(
+        @Header("Authorization") authorization: String,
+        @Path("examId") examId: Long
+    ): ResponseBody
+
     @GET("api/exams/{examId}/questions")
     suspend fun getExamQuestions(
         @Header("Authorization") authorization: String,
@@ -298,6 +314,22 @@ interface AuthApi {
         @Query("action") action: String? = null,
         @Query("resourceType") resourceType: String? = null
     ): ApiResponse<List<AuditLogResponse>>
+
+    @Streaming
+    @GET("api/audit-logs/export/excel")
+    suspend fun exportAuditLogsExcel(
+        @Header("Authorization") authorization: String,
+        @Query("action") action: String? = null,
+        @Query("resourceType") resourceType: String? = null
+    ): ResponseBody
+
+    @Streaming
+    @GET("api/audit-logs/export/pdf")
+    suspend fun exportAuditLogsPdf(
+        @Header("Authorization") authorization: String,
+        @Query("action") action: String? = null,
+        @Query("resourceType") resourceType: String? = null
+    ): ResponseBody
 
     @POST("api/audit-logs")
     suspend fun createAuditLog(

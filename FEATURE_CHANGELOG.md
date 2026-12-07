@@ -47,6 +47,7 @@ Mỗi bản ghi thay đổi cần bao gồm các thông tin:
 | `TASK-T11, T12, T13` | Security Suite, Tài liệu kỹ thuật & Rà soát Secrets | Backend & Android | 2026-12-03 | **Hoàn thành** |
 | `TASK-T16` | Device Binding (`X-Device-Id`) & Android Lock Task / Kiosk Mode | Backend & Android | 2026-12-07 | **Hoàn thành** |
 | `TASK-T14` | Xác thực đa yếu tố MFA / TOTP 2FA cho `ADMIN` & `APPROVER` | Backend & Android | 2026-12-07 | **Hoàn thành** |
+| `TASK-T18` | Xuất báo cáo Kết quả thi & Nhật ký Audit ra file Excel (`.xlsx`) và PDF | Backend & Android | 2026-12-07 | **Hoàn thành** |
 
 ---
 
@@ -180,3 +181,15 @@ Mỗi bản ghi thay đổi cần bao gồm các thông tin:
   - Tạo `AuditLogFormatter.kt` xử lý hiển thị tiếng Việt, fallback cho bản ghi audit cũ (`description == null`), định dạng đối tượng và trạng thái kết quả.
   - Nâng cấp `AuditLogCard` trong `AdminComponents.kt` (badge `Cho phép`/`Từ chối`/`Lỗi`, mô tả rõ ràng, người thực hiện · đối tượng, lý do/chi tiết) và bổ sung bộ lọc `FilterChip` trong `AdminAuditLogScreen` (`AdminScreens.kt`) + `AdminAuditLogViewModel` (`AdminViewModels.kt`).
   - Bổ sung unit test trong `AuditLogFormatterTest.kt` và xác minh `.\gradlew.bat testDebugUnitTest assembleDebug` (**BUILD SUCCESSFUL**).
+
+---
+
+### [TASK-T18] Xuất báo cáo Kết quả thi & Nhật ký Audit ra file Excel (`.xlsx`) và PDF
+* **Ngày thực hiện**: 2026-12-07
+* **Phạm vi tác động**: Android & Backend
+* **Tóm tắt**:
+  - Thêm `@Streaming ResponseBody` endpoints và `downloadBytes` (`Dispatchers.IO`) trong `AuthApi.kt` & `ApiClient.kt` cho 4 API xuất Excel/PDF.
+  - Tạo `LocalReportExporter.kt` sinh `.xlsx` (OOXML `ZipOutputStream`, kèm lọc công thức `=`, `+`, `-`, `@`) và `.pdf` (`PdfDocument`) làm fallback ngoại tuyến khi gặp `IOException`.
+  - Tạo component dùng chung `ReportExportBar.kt` (`ReportExportActionRow` với nút **Xuất Excel** / **Xuất PDF** và `rememberReportExportLauncher` dùng `ActivityResultContracts.CreateDocument` ghi stream trên `Dispatchers.IO`).
+  - Nâng cấp `ReportDashboardScreen` / `TeacherReportViewModel` (thêm thanh `FilterChip` chọn đề thi + 2 nút xuất báo cáo) và `AdminAuditLogScreen` / `AdminAuditLogViewModel` (thêm 2 nút xuất báo cáo giữ bộ lọc `action`/`resourceType`), đồng thời cập nhật `AuditLogFormatter.kt`.
+  - Bổ sung unit test trong `ClientSecurityBufferAndRoleTest.kt` và xác minh `.\gradlew.bat testDebugUnitTest assembleDebug` (**24/24 unit tests PASS**, `BUILD SUCCESSFUL`).

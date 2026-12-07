@@ -57,8 +57,10 @@ import com.internalexam.ui.components.GradientHero
 import com.internalexam.ui.components.InfoBanner
 import com.internalexam.ui.components.LoadingStateCard
 import com.internalexam.ui.components.MetricCard
+import com.internalexam.ui.components.ReportExportActionRow
 import com.internalexam.ui.components.ScreenBottomPadding
 import com.internalexam.ui.components.SectionTitle
+import com.internalexam.ui.components.rememberReportExportLauncher
 import com.internalexam.ui.exam.UiState
 import com.internalexam.ui.theme.AppAmber
 import com.internalexam.ui.theme.AppBlue
@@ -212,8 +214,18 @@ fun AdminAuditLogScreen(
     onBack: () -> Unit
 ) {
     val logsUiState by viewModel.logsState.collectAsState()
+    val isExporting by viewModel.exporting.collectAsState()
     var selectedResourceType by remember { mutableStateOf<String?>(null) }
     var selectedAction by remember { mutableStateOf<String?>(null) }
+
+    val launchExport = rememberReportExportLauncher { isExcel, onReady ->
+        viewModel.exportAuditLogs(
+            isExcel = isExcel,
+            action = selectedAction,
+            resourceType = selectedResourceType,
+            onComplete = onReady
+        )
+    }
 
     LaunchedEffect(selectedAction, selectedResourceType) {
         viewModel.loadLogs(action = selectedAction, resourceType = selectedResourceType)
@@ -261,6 +273,12 @@ fun AdminAuditLogScreen(
                 if (state.data.isEmpty()) {
                     InfoBanner("Không có nhật ký audit phù hợp.", AppMuted, Icons.Default.Info)
                 } else {
+                    ReportExportActionRow(
+                        isExporting = isExporting,
+                        onExportExcel = { launchExport(true, "nhat-ky-audit.xlsx") },
+                        onExportPdf = { launchExport(false, "nhat-ky-audit.pdf") }
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Column(
                         modifier = Modifier
                             .weight(1f)

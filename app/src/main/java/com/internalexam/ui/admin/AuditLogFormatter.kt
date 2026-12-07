@@ -28,7 +28,9 @@ object AuditLogFormatter {
         AuditFilterOption("REVOKE_EXAM", "Thu hồi đề"),
         AuditFilterOption("exam:submit", "Nộp bài"),
         AuditFilterOption("DEVICE_MISMATCH_DETECTED", "Lệch thiết bị"),
-        AuditFilterOption("MFA_VERIFY_FAILED", "Sai mã MFA")
+        AuditFilterOption("MFA_VERIFY_FAILED", "Sai mã MFA"),
+        AuditFilterOption("EXPORT_EXAM_REPORT", "Xuất BC đề thi"),
+        AuditFilterOption("EXPORT_AUDIT_LOG", "Xuất Audit Log")
     )
 
     private val actionLabels: Map<String, String> = mapOf(
@@ -52,6 +54,8 @@ object AuditLogFormatter {
         "MFA_VERIFY_SUCCESS" to "Xác thực MFA thành công",
         "MFA_VERIFY_FAILED" to "Xác thực MFA thất bại",
         "PROCTOR_ALERT_SENT" to "Gửi cảnh báo giám thị",
+        "EXPORT_EXAM_REPORT" to "Xuất báo cáo đề thi",
+        "EXPORT_AUDIT_LOG" to "Xuất nhật ký audit",
         "exam:create" to "Cập nhật đề thi",
         "exam:delete" to "Xóa đề thi",
         "exam:generate" to "Sinh đề thi tự động",

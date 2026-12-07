@@ -20,6 +20,7 @@ import com.internalexam.data.network.StudentGroupResponse
 import com.internalexam.data.network.StudentProctoringStatus
 import com.internalexam.data.network.SubjectResponse
 import com.internalexam.data.network.TopicResponse
+import com.internalexam.data.report.LocalReportExporter
 import com.internalexam.model.mock.MockData
 import com.internalexam.monitor.ProctoringStompClient
 import com.internalexam.monitor.SecurityEventType
@@ -712,8 +713,53 @@ class LiveMonitoringViewModel : ViewModel() {
 
 class TeacherReportViewModel : ViewModel() {
 
+    private val _examsState = MutableStateFlow<List<ExamResponse>>(emptyList())
+    val examsState: StateFlow<List<ExamResponse>> = _examsState.asStateFlow()
+
+    private val _selectedExamId = MutableStateFlow(0L)
+    val selectedExamId: StateFlow<Long> = _selectedExamId.asStateFlow()
+
     private val _reportState = MutableStateFlow<UiState<ExamReportResponse>>(UiState.Loading)
     val reportState: StateFlow<UiState<ExamReportResponse>> = _reportState.asStateFlow()
+
+    private val _exporting = MutableStateFlow(false)
+    val exporting: StateFlow<Boolean> = _exporting.asStateFlow()
+
+    fun loadExamsAndInitialReport(preferredExamId: Long) {
+        viewModelScope.launch {
+            _reportState.value = UiState.Loading
+            val auth = SessionManager.authorizationHeader()
+            if (auth == null) {
+                val fallbackExams = MockData.mockTeacherExams
+                _examsState.value = fallbackExams
+                val targetId = resolveTargetExamId(preferredExamId, fallbackExams)
+                _selectedExamId.value = targetId
+                _reportState.value = buildMockReport(targetId, fallbackExams)
+                return@launch
+            }
+            val exams = try {
+                ApiClient.getExams(auth).data.orEmpty()
+            } catch (_: IOException) {
+                MockData.mockTeacherExams
+            } catch (_: Exception) {
+                emptyList()
+            }
+            _examsState.value = exams
+            val targetId = resolveTargetExamId(preferredExamId, exams)
+            if (targetId > 0) {
+                _selectedExamId.value = targetId
+                loadReport(targetId)
+            } else {
+                _reportState.value = UiState.Error("Chưa có đề thi nào để xem báo cáo.")
+            }
+        }
+    }
+
+    fun selectExam(examId: Long) {
+        if (examId <= 0 || examId == _selectedExamId.value) return
+        _selectedExamId.value = examId
+        loadReport(examId)
+    }
 
     fun loadReport(examId: Long) {
         viewModelScope.launch {
@@ -731,9 +777,88 @@ class TeacherReportViewModel : ViewModel() {
                 } else {
                     _reportState.value = UiState.Error("Chưa có báo cáo cho đề thi này.")
                 }
+            } catch (_: IOException) {
+                val fallback = buildMockReport(examId, _examsState.value.ifEmpty { MockData.mockTeacherExams })
+                _reportState.value = fallback
+            } catch (e: HttpException) {
+                _reportState.value = UiState.Error(
+                    parseBackendErrorMessage(e) ?: "Không có quyền xem báo cáo đề thi (${e.code()})."
+                )
             } catch (e: Exception) {
                 _reportState.value = UiState.Error("Không tải được báo cáo đề thi.")
             }
         }
+    }
+
+    fun exportReport(isExcel: Boolean, onComplete: (Result<ByteArray>) -> Unit) {
+        val examId = _selectedExamId.value
+        if (examId <= 0) {
+            onComplete(Result.failure(IllegalStateException("Vui lòng chọn đề thi trước khi xuất.")))
+            return
+        }
+        viewModelScope.launch {
+            _exporting.value = true
+            try {
+                val auth = SessionManager.authorizationHeader()
+                val bytes = if (auth == null) {
+                    exportLocally(isExcel)
+                } else {
+                    try {
+                        if (isExcel) {
+                            ApiClient.exportExamReportExcel(auth, examId)
+                        } else {
+                            ApiClient.exportExamReportPdf(auth, examId)
+                        }
+                    } catch (_: IOException) {
+                        exportLocally(isExcel)
+                    }
+                }
+                onComplete(Result.success(bytes))
+            } catch (e: HttpException) {
+                val msg = parseBackendErrorMessage(e)
+                    ?: "Không có quyền xuất báo cáo đề thi (${e.code()})."
+                onComplete(Result.failure(Exception(msg)))
+            } catch (e: Exception) {
+                onComplete(Result.failure(e))
+            } finally {
+                _exporting.value = false
+            }
+        }
+    }
+
+    private fun exportLocally(isExcel: Boolean): ByteArray {
+        val report = (_reportState.value as? UiState.Success)?.data
+            ?: throw IllegalStateException("Chưa có dữ liệu báo cáo để xuất ngoại tuyến.")
+        return if (isExcel) {
+            LocalReportExporter.buildExamReportExcelBytes(report)
+        } else {
+            LocalReportExporter.buildExamReportPdfBytes(report)
+        }
+    }
+
+    private fun resolveTargetExamId(preferredId: Long, exams: List<ExamResponse>): Long {
+        if (preferredId > 0 && (exams.isEmpty() || exams.any { it.id == preferredId })) {
+            return preferredId
+        }
+        return exams.firstOrNull()?.id ?: preferredId.takeIf { it > 0 } ?: 0L
+    }
+
+    private fun buildMockReport(examId: Long, exams: List<ExamResponse>): UiState<ExamReportResponse> {
+        val exam = exams.firstOrNull { it.id == examId } ?: exams.firstOrNull()
+            ?: return UiState.Error("Chưa có dữ liệu báo cáo cho đề thi này.")
+        return UiState.Success(
+            ExamReportResponse(
+                examId = exam.id,
+                examCode = exam.code,
+                examTitle = exam.title,
+                totalResults = 0,
+                submittedCount = 0,
+                doingCount = 0,
+                averageScore = "--",
+                highestScore = "--",
+                lowestScore = "--",
+                results = emptyList()
+            )
+        )
     }
 }

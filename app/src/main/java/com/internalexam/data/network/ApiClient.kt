@@ -3,10 +3,13 @@ package com.internalexam.data.network
 import com.internalexam.BuildConfig
 import com.internalexam.data.AppConstants
 import com.internalexam.data.security.DeviceIdentityProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.Interceptor
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
 import okhttp3.MediaType.Companion.toMediaType
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -196,6 +199,14 @@ object ApiClient {
         return callBackend { it.getExamReport(authorization, examId) }
     }
 
+    suspend fun exportExamReportExcel(authorization: String, examId: Long): ByteArray {
+        return downloadBytes { it.exportExamReportExcel(authorization, examId) }
+    }
+
+    suspend fun exportExamReportPdf(authorization: String, examId: Long): ByteArray {
+        return downloadBytes { it.exportExamReportPdf(authorization, examId) }
+    }
+
     suspend fun getExamQuestions(authorization: String, examId: Long): ApiResponse<List<ExamQuestionResponse>> {
         return callBackend { it.getExamQuestions(authorization, examId) }
     }
@@ -293,6 +304,22 @@ object ApiClient {
         return callBackend { it.getAuditLogs(authorization, action, resourceType) }
     }
 
+    suspend fun exportAuditLogsExcel(
+        authorization: String,
+        action: String? = null,
+        resourceType: String? = null
+    ): ByteArray {
+        return downloadBytes { it.exportAuditLogsExcel(authorization, action, resourceType) }
+    }
+
+    suspend fun exportAuditLogsPdf(
+        authorization: String,
+        action: String? = null,
+        resourceType: String? = null
+    ): ByteArray {
+        return downloadBytes { it.exportAuditLogsPdf(authorization, action, resourceType) }
+    }
+
     suspend fun createAuditLog(authorization: String, request: AuditLogCreateRequest): ApiResponse<AuditLogResponse> {
         return callBackend { it.createAuditLog(authorization, request) }
     }
@@ -381,6 +408,13 @@ object ApiClient {
     suspend fun revokeExamReleases(authorization: String, examId: Long, reason: String): ApiResponse<List<ExamReleaseResponse>> {
         return callBackend { it.revokeExamReleases(authorization, examId, ExamRevokeRequest(reason)) }
     }
+    private suspend fun downloadBytes(block: suspend (AuthApi) -> ResponseBody): ByteArray =
+        withContext(Dispatchers.IO) {
+            callBackend { api ->
+                block(api).use { it.bytes() }
+            }
+        }
+
     private suspend fun <T> callBackend(client: OkHttpClient = httpClient, block: suspend (AuthApi) -> T): T {
         var lastException: IOException? = null
 

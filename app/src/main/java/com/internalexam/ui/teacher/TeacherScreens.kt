@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +48,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -96,8 +98,10 @@ import com.internalexam.ui.components.InfoBanner
 import com.internalexam.ui.components.LoadingStateCard
 import com.internalexam.ui.components.MetricCard
 import com.internalexam.ui.components.PrimaryAction
+import com.internalexam.ui.components.ReportExportActionRow
 import com.internalexam.ui.components.ScreenBottomPadding
 import com.internalexam.ui.components.SectionTitle
+import com.internalexam.ui.components.rememberReportExportLauncher
 import com.internalexam.ui.exam.UiState
 import com.internalexam.ui.theme.AppAmber
 import com.internalexam.ui.theme.AppBlue
@@ -1767,23 +1771,54 @@ fun ReportDashboardScreen(
     viewModel: TeacherReportViewModel = viewModel(),
     onBack: () -> Unit
 ) {
+    val exams by viewModel.examsState.collectAsState()
+    val selectedExamId by viewModel.selectedExamId.collectAsState()
     val reportUiState by viewModel.reportState.collectAsState()
-    val examId = ExamAttemptStore.backendExamId
+    val isExporting by viewModel.exporting.collectAsState()
+    val initialExamId = ExamAttemptStore.backendExamId
 
-    LaunchedEffect(examId) {
-        if (examId > 0) {
-            viewModel.loadReport(examId)
-        }
+    val launchExport = rememberReportExportLauncher { isExcel, onReady ->
+        viewModel.exportReport(isExcel, onReady)
+    }
+
+    LaunchedEffect(initialExamId) {
+        viewModel.loadExamsAndInitialReport(initialExamId)
     }
 
     AppBackground {
         ExamTopBar("Thống kê & Báo cáo", onBack)
+
+        if (exams.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                exams.forEach { exam ->
+                    FilterChip(
+                        selected = selectedExamId == exam.id,
+                        onClick = { viewModel.selectExam(exam.id) },
+                        label = {
+                            Text(
+                                text = exam.code?.takeIf { it.isNotBlank() }?.let { "$it · ${exam.title}" }
+                                    ?: exam.title
+                            )
+                        }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
 
         when (val state = reportUiState) {
             is UiState.Loading -> LoadingStateCard("Đang tải báo cáo...")
             is UiState.Error -> InfoBanner(state.message, AppAmber, Icons.Default.Info)
             is UiState.Success -> {
                 val r = state.data
+                val safeCode = r.examCode?.replace(Regex("[^A-Za-z0-9_-]"), "_")?.takeIf { it.isNotBlank() }
+                    ?: "exam-${r.examId}"
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -1794,9 +1829,20 @@ fun ReportDashboardScreen(
                     MetricCard("Điểm trung bình", r.averageScore ?: "--", "Điểm số trung bình cả lớp", AppBlue, Icons.Default.Analytics)
                     MetricCard("Điểm cao nhất", r.highestScore ?: "--", "Thành tích cao nhất", AppMint, Icons.Default.Check)
 
+                    ReportExportActionRow(
+                        isExporting = isExporting,
+                        onExportExcel = { launchExport(true, "bao-cao-$safeCode.xlsx") },
+                        onExportPdf = { launchExport(false, "bao-cao-$safeCode.pdf") }
+                    )
+
                     SectionTitle("Danh sách bài nộp")
-                    r.results.orEmpty().forEach { item ->
-                        ReportResultRow(item)
+                    val items = r.results.orEmpty()
+                    if (items.isEmpty()) {
+                        InfoBanner("Chưa có thí sinh nào nộp bài cho đề thi này.", AppMuted, Icons.Default.Info)
+                    } else {
+                        items.forEach { item ->
+                            ReportResultRow(item)
+                        }
                     }
                     Spacer(Modifier.height(ScreenBottomPadding))
                 }

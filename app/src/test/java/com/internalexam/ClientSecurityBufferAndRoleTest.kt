@@ -8,7 +8,11 @@ import com.internalexam.data.SessionManager
 import com.internalexam.data.auth.backendName
 import com.internalexam.data.auth.toAppRole
 import com.internalexam.data.network.AnswerOptionResponse
+import com.internalexam.data.network.AuditLogResponse
 import com.internalexam.data.network.ExamQuestionResponse
+import com.internalexam.data.network.ExamReportItemResponse
+import com.internalexam.data.network.ExamReportResponse
+import com.internalexam.data.report.LocalReportExporter
 import com.internalexam.data.security.DeviceIdentityProvider
 import com.internalexam.data.security.KeystoreCryptoManager
 import com.internalexam.model.mock.Role
@@ -23,6 +27,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.nio.charset.StandardCharsets
+import java.util.zip.ZipInputStream
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -386,5 +393,80 @@ class ClientSecurityBufferAndRoleTest {
         // Verify new TASK-T16 security event types & aliases
         assertEquals(SecurityEventType.DEVICE_MISMATCH_DETECTED, SecurityEventType.fromString("DEVICE_MISMATCH"))
         assertEquals(SecurityEventType.KIOSK_EXITED, SecurityEventType.fromString("KIOSK_EXIT"))
+    }
+
+    @Test
+    fun testLocalReportExporterExcelGenerationAndFormulaSanitization() {
+        val report = ExamReportResponse(
+            examId = 10L,
+            examCode = "SEC-101",
+            examTitle = "An toàn ứng dụng",
+            totalResults = 1,
+            submittedCount = 1,
+            doingCount = 0,
+            averageScore = "8.5",
+            highestScore = "8.5",
+            lowestScore = "8.5",
+            results = listOf(
+                ExamReportItemResponse(
+                    resultId = 1L,
+                    studentId = 2L,
+                    studentCode = "SV001",
+                    studentName = "=SUM(A1)",
+                    username = "student1",
+                    score = "8.5",
+                    status = "SUBMITTED",
+                    startedAt = "2026-12-07T08:00:00",
+                    submittedAt = "2026-12-07T08:45:00"
+                )
+            )
+        )
+        val examXlsx = LocalReportExporter.buildExamReportExcelBytes(report)
+        assertTrue(examXlsx.size > 100)
+        assertEquals('P'.code.toByte(), examXlsx[0])
+        assertEquals('K'.code.toByte(), examXlsx[1])
+
+        val sheetXml = extractZipEntryUtf8(examXlsx, "xl/worksheets/sheet1.xml")
+        assertNotNull(sheetXml)
+        assertTrue(sheetXml!!.contains("SEC-101"))
+        assertTrue(sheetXml.contains("&apos;=SUM(A1)"))
+
+        val auditXlsx = LocalReportExporter.buildAuditLogsExcelBytes(
+            logs = listOf(
+                AuditLogResponse(
+                    id = 99L,
+                    userId = 1L,
+                    username = "admin",
+                    action = "EXPORT_AUDIT_LOG",
+                    resourceType = "auth",
+                    resourceId = null,
+                    result = "allow",
+                    reason = "Exported audit logs",
+                    description = "Xuất nhật ký audit hệ thống",
+                    createdAt = "2026-12-07T09:00:00"
+                )
+            ),
+            action = "EXPORT_AUDIT_LOG",
+            resourceType = "auth"
+        )
+        assertEquals('P'.code.toByte(), auditXlsx[0])
+        assertEquals('K'.code.toByte(), auditXlsx[1])
+        val auditSheetXml = extractZipEntryUtf8(auditXlsx, "xl/worksheets/sheet1.xml")
+        assertNotNull(auditSheetXml)
+        assertTrue(auditSheetXml!!.contains("EXPORT_AUDIT_LOG"))
+        assertTrue(auditSheetXml.contains("admin"))
+    }
+
+    private fun extractZipEntryUtf8(zipBytes: ByteArray, entryName: String): String? {
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (entry.name == entryName) {
+                    return zis.readBytes().toString(StandardCharsets.UTF_8)
+                }
+                entry = zis.nextEntry
+            }
+        }
+        return null
     }
 }

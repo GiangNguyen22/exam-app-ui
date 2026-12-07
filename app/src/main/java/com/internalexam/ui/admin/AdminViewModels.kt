@@ -8,11 +8,14 @@ import com.internalexam.data.network.AuditLogResponse
 import com.internalexam.data.network.StudentGroupResponse
 import com.internalexam.data.network.UserCreateRequest
 import com.internalexam.data.network.UserProfileResponse
+import com.internalexam.data.report.LocalReportExporter
 import com.internalexam.ui.exam.UiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
+import java.io.IOException
 
 class UserManagementViewModel : ViewModel() {
 
@@ -69,6 +72,9 @@ class AdminAuditLogViewModel : ViewModel() {
     private val _logsState = MutableStateFlow<UiState<List<AuditLogResponse>>>(UiState.Loading)
     val logsState: StateFlow<UiState<List<AuditLogResponse>>> = _logsState.asStateFlow()
 
+    private val _exporting = MutableStateFlow(false)
+    val exporting: StateFlow<Boolean> = _exporting.asStateFlow()
+
     fun loadLogs(action: String? = null, resourceType: String? = null) {
         viewModelScope.launch {
             _logsState.value = UiState.Loading
@@ -87,6 +93,50 @@ class AdminAuditLogViewModel : ViewModel() {
             } catch (e: Exception) {
                 _logsState.value = UiState.Error("Không tải được nhật ký hệ thống.")
             }
+        }
+    }
+
+    fun exportAuditLogs(
+        isExcel: Boolean,
+        action: String?,
+        resourceType: String?,
+        onComplete: (Result<ByteArray>) -> Unit
+    ) {
+        viewModelScope.launch {
+            _exporting.value = true
+            try {
+                val auth = SessionManager.authorizationHeader()
+                val bytes = if (auth == null) {
+                    exportLocally(isExcel, action, resourceType)
+                } else {
+                    try {
+                        if (isExcel) {
+                            ApiClient.exportAuditLogsExcel(auth, action, resourceType)
+                        } else {
+                            ApiClient.exportAuditLogsPdf(auth, action, resourceType)
+                        }
+                    } catch (_: IOException) {
+                        exportLocally(isExcel, action, resourceType)
+                    }
+                }
+                onComplete(Result.success(bytes))
+            } catch (e: HttpException) {
+                onComplete(Result.failure(Exception("Không có quyền xuất nhật ký audit (${e.code()}).")))
+            } catch (e: Exception) {
+                onComplete(Result.failure(e))
+            } finally {
+                _exporting.value = false
+            }
+        }
+    }
+
+    private fun exportLocally(isExcel: Boolean, action: String?, resourceType: String?): ByteArray {
+        val currentLogs = (_logsState.value as? UiState.Success)?.data
+            ?: throw IllegalStateException("Chưa có dữ liệu nhật ký để xuất ngoại tuyến.")
+        return if (isExcel) {
+            LocalReportExporter.buildAuditLogsExcelBytes(currentLogs, action, resourceType)
+        } else {
+            LocalReportExporter.buildAuditLogsPdfBytes(currentLogs, action, resourceType)
         }
     }
 }
