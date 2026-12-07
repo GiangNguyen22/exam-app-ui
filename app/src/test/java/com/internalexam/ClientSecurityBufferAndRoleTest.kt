@@ -9,6 +9,7 @@ import com.internalexam.data.auth.backendName
 import com.internalexam.data.auth.toAppRole
 import com.internalexam.data.network.AnswerOptionResponse
 import com.internalexam.data.network.ExamQuestionResponse
+import com.internalexam.data.security.DeviceIdentityProvider
 import com.internalexam.data.security.KeystoreCryptoManager
 import com.internalexam.model.mock.Role
 import com.internalexam.monitor.ProctoringEventBuffer
@@ -364,5 +365,26 @@ class ClientSecurityBufferAndRoleTest {
         assertEquals(secret, KeystoreCryptoManager.decrypt(encrypted, associatedData = "domain:a"))
         assertNull(KeystoreCryptoManager.decrypt(encrypted, associatedData = "domain:b"))
         assertNull(KeystoreCryptoManager.decrypt(encrypted))
+    }
+
+    @Test
+    fun testDeviceIdentityProviderAndKioskSecurityEvents() {
+        val devicePrefs = InMemorySharedPreferences()
+        DeviceIdentityProvider.initializeForTest(devicePrefs)
+
+        val firstId = DeviceIdentityProvider.getOrCreateDeviceId()
+        assertTrue(firstId.length >= AppConstants.MIN_DEVICE_ID_LENGTH)
+
+        val rawStored = devicePrefs.getString("encrypted_device_id", null)
+        assertTrue(rawStored != null && rawStored.startsWith(AppConstants.BASE64_ENC_PREFIX))
+        assertFalse(rawStored!!.contains(firstId))
+
+        // Re-initializing from same encrypted prefs restores identical stable deviceId
+        DeviceIdentityProvider.initializeForTest(devicePrefs)
+        assertEquals(firstId, DeviceIdentityProvider.getOrCreateDeviceId())
+
+        // Verify new TASK-T16 security event types & aliases
+        assertEquals(SecurityEventType.DEVICE_MISMATCH_DETECTED, SecurityEventType.fromString("DEVICE_MISMATCH"))
+        assertEquals(SecurityEventType.KIOSK_EXITED, SecurityEventType.fromString("KIOSK_EXIT"))
     }
 }
