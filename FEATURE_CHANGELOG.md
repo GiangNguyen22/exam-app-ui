@@ -45,6 +45,8 @@ Mỗi bản ghi thay đổi cần bao gồm các thông tin:
 | `TASK-T9` | Chống gian lận Client: ScreenCaptureCallback, xóa Clipboard, Split-Screen | Android | 2026-12-03 | **Hoàn thành** |
 | `TASK-T10`| Giám sát Live Proctoring qua WebSocket STOMP & Cảnh báo tức thì | Backend & Android | 2026-12-03 | **Hoàn thành** |
 | `TASK-T11, T12, T13` | Security Suite, Tài liệu kỹ thuật & Rà soát Secrets | Backend & Android | 2026-12-03 | **Hoàn thành** |
+| `TASK-T16` | Device Binding (`X-Device-Id`) & Android Lock Task / Kiosk Mode | Backend & Android | 2026-12-07 | **Hoàn thành** |
+| `TASK-T14` | Xác thực đa yếu tố MFA / TOTP 2FA cho `ADMIN` & `APPROVER` | Backend & Android | 2026-12-07 | **Hoàn thành** |
 
 ---
 
@@ -146,3 +148,35 @@ Mỗi bản ghi thay đổi cần bao gồm các thông tin:
 #### 2. Danh sách file thay đổi:
 - **Tạo mới**: `app/src/main/java/com/internalexam/monitor/ProctoringStompClient.kt`
 - **Chỉnh sửa**: `ApiClient.kt`, `AuthApi.kt`, `AuthModels.kt`, `TeacherViewModels.kt`, `TeacherScreens.kt`, `StudentScreens.kt`, `.gitignore`, `ke_hoach_phat_trien.md`, `FEATURE_CHANGELOG.md`
+
+---
+
+### [TASK-T16] Phase 7: Device Binding (`X-Device-Id`) & Android Lock Task / Kiosk Mode
+* **Ngày thực hiện**: 2026-12-07
+* **Phạm vi tác động**: Android & Backend
+* **Tóm tắt**:
+  - Tạo `DeviceIdentityProvider.kt` (lưu mã hóa AES-256-GCM + AAD, tách biệt session logout) và gắn OkHttp Interceptor tự động gửi `X-Device-Id` trong `ApiClient.kt`.
+  - Tạo `KioskModeManager.kt` bật `startLockTask()` khi vào `ExamTakingScreen`, phát hiện thoát khóa màn hình (`KIOSK_EXITED`) và nhả khóa khi nộp bài/rời thi.
+  - Đồng bộ `SecurityEventType` (`DEVICE_MISMATCH_DETECTED`, `KIOSK_EXITED`) và hiển thị thông báo rõ ràng khi bị chặn `403` do sai thiết bị.
+  - Bổ sung unit test trong `ClientSecurityBufferAndRoleTest.kt` (**18/18 tests PASS**, `assembleDebug` thành công).
+
+---
+
+### [TASK-T14] Phase 7: Xác thực Đa yếu tố MFA / TOTP 2FA cho `ADMIN` & `APPROVER`
+* **Ngày thực hiện**: 2026-12-07
+* **Phạm vi tác động**: Android & Backend
+* **Tóm tắt**:
+  - Cập nhật `AuthModels.kt`, `AuthApi.kt`, `ApiClient.kt` hỗ trợ `mfaRequired`, `mfaChallengeToken`, `setupMfa`, `confirmMfa`, `disableMfa`, `verifyMfaLogin`, và `otpCode` khi phê duyệt đề thi.
+  - Nâng cấp `LoginScreen`/`AuthViewModel` xử lý bước xác thực OTP 6 số, `ProfileScreen`/`ProfileViewModel` quản lý bật/tắt 2FA cho `ADMIN`/`APPROVER`, và `ApproverExamReviewScreen` nhập OTP khi ký duyệt đề.
+  - Xác minh `.\gradlew.bat testDebugUnitTest assembleDebug` (**18/18 tests PASS**, `BUILD SUCCESSFUL`).
+
+---
+
+### [TASK-T17] Cải tiến Audit Log: Mô tả tiếng Việt (`description`), `meta` JSON và Bộ lọc Admin UI
+* **Ngày thực hiện**: 2026-12-07
+* **Phạm vi tác động**: Android & Backend
+* **Tóm tắt**:
+  - Cập nhật `AuthModels.kt` (thêm `description`, `meta` vào `AuditLogResponse`), `AuthApi.kt` và `ApiClient.kt` (thêm query tùy chọn `action`, `resourceType` cho `getAuditLogs`).
+  - Tạo `AuditLogFormatter.kt` xử lý hiển thị tiếng Việt, fallback cho bản ghi audit cũ (`description == null`), định dạng đối tượng và trạng thái kết quả.
+  - Nâng cấp `AuditLogCard` trong `AdminComponents.kt` (badge `Cho phép`/`Từ chối`/`Lỗi`, mô tả rõ ràng, người thực hiện · đối tượng, lý do/chi tiết) và bổ sung bộ lọc `FilterChip` trong `AdminAuditLogScreen` (`AdminScreens.kt`) + `AdminAuditLogViewModel` (`AdminViewModels.kt`).
+  - Bổ sung unit test trong `AuditLogFormatterTest.kt` và xác minh `.\gradlew.bat testDebugUnitTest assembleDebug` (**BUILD SUCCESSFUL**).
