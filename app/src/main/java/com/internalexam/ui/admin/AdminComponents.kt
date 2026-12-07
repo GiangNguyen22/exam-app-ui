@@ -1,5 +1,6 @@
 package com.internalexam.ui.admin
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
@@ -35,14 +38,36 @@ import com.internalexam.data.network.AuditLogResponse
 import com.internalexam.data.network.UserCreateRequest
 import com.internalexam.data.network.UserProfileResponse
 import com.internalexam.model.mock.Role
+import com.internalexam.ui.theme.AppAmber
 import com.internalexam.ui.theme.AppCardBorder
 import com.internalexam.ui.theme.AppIndigo
+import com.internalexam.ui.theme.AppMint
 import com.internalexam.ui.theme.AppMuted
+import com.internalexam.ui.theme.AppRed
 import com.internalexam.ui.theme.AppSurface
 import com.internalexam.ui.theme.AppText
 
 @Composable
 fun AuditLogCard(item: AuditLogResponse) {
+    val badgeColor = when (item.result?.trim()?.lowercase()) {
+        "allow" -> AppMint
+        "deny" -> AppRed
+        "error" -> AppAmber
+        else -> AppMuted
+    }
+    val title = AuditLogFormatter.displayTitle(item)
+    val resourceLabel = AuditLogFormatter.resourceLabel(item.resourceType, item.resourceId)
+    val actorText = item.username?.takeIf { it.isNotBlank() } ?: "Hệ thống"
+    val metadataLine = buildString {
+        append("Thực hiện bởi: ")
+        append(actorText)
+        if (resourceLabel != null) {
+            append(" · ")
+            append(resourceLabel)
+        }
+    }
+    val reasonText = item.reason?.trim()?.takeIf { it.isNotEmpty() }
+
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = AppSurface),
@@ -57,17 +82,27 @@ fun AuditLogCard(item: AuditLogResponse) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.History, null, tint = AppIndigo, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.height(0.dp))
-                    Text(item.action, fontWeight = FontWeight.Bold, color = AppText)
+                    Text(
+                        text = AuditLogFormatter.resultLabel(item.result),
+                        color = badgeColor,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .background(badgeColor.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Default.History, null, tint = AppIndigo, modifier = Modifier.size(16.dp))
                 }
                 Text(formatAuditTime(item.createdAt), color = AppMuted, style = MaterialTheme.typography.labelSmall)
             }
-            Spacer(Modifier.height(6.dp))
-            Text("Thực hiện bởi: ${item.username ?: "Hệ thống"}", color = AppMuted, style = MaterialTheme.typography.bodyMedium)
-            item.reason?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(title, fontWeight = FontWeight.Bold, color = AppText, style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(4.dp))
+            Text(metadataLine, color = AppMuted, style = MaterialTheme.typography.bodyMedium)
+            if (reasonText != null) {
                 Spacer(Modifier.height(4.dp))
-                Text("Lý do: $it", color = AppMuted, style = MaterialTheme.typography.bodySmall)
+                Text("Lý do / chi tiết: $reasonText", color = AppMuted, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

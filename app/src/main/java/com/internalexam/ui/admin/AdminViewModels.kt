@@ -69,7 +69,7 @@ class AdminAuditLogViewModel : ViewModel() {
     private val _logsState = MutableStateFlow<UiState<List<AuditLogResponse>>>(UiState.Loading)
     val logsState: StateFlow<UiState<List<AuditLogResponse>>> = _logsState.asStateFlow()
 
-    fun loadLogs() {
+    fun loadLogs(action: String? = null, resourceType: String? = null) {
         viewModelScope.launch {
             _logsState.value = UiState.Loading
             val auth = SessionManager.authorizationHeader()
@@ -78,7 +78,11 @@ class AdminAuditLogViewModel : ViewModel() {
                 return@launch
             }
             try {
-                val logs = ApiClient.getAuditLogs(auth).data.orEmpty()
+                val logs = ApiClient.getAuditLogs(
+                    authorization = auth,
+                    action = action,
+                    resourceType = resourceType
+                ).data.orEmpty()
                 _logsState.value = UiState.Success(logs)
             } catch (e: Exception) {
                 _logsState.value = UiState.Error("Không tải được nhật ký hệ thống.")
