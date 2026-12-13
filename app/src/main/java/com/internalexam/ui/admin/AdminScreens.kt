@@ -1,5 +1,6 @@
 package com.internalexam.ui.admin
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,18 +24,22 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -115,6 +121,7 @@ fun UserManagementScreen(
     viewModel: UserManagementViewModel = viewModel(),
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val usersUiState by viewModel.usersState.collectAsState()
     var showCreateDialog by remember { mutableStateOf(false) }
     var selectedUserForRole by remember { mutableStateOf<UserProfileResponse?>(null) }
@@ -148,33 +155,55 @@ fun UserManagementScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         state.data.forEach { user ->
+                            val isLocked = user.status == "LOCKED" || user.status == "INACTIVE"
+                            val isSelfAdmin = user.username.equals("admin", ignoreCase = true)
                             Card(
                                 shape = MaterialTheme.shapes.large,
-                                colors = CardDefaults.cardColors(containerColor = AppSurface),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isLocked) AppRed.copy(alpha = 0.05f) else AppSurface
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .border(1.dp, AppCardBorder, MaterialTheme.shapes.large)
+                                    .border(
+                                        1.dp,
+                                        if (isLocked) AppRed.copy(alpha = 0.55f) else AppCardBorder,
+                                        MaterialTheme.shapes.large
+                                    )
                             ) {
                                 Row(
                                     modifier = Modifier.padding(16.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    AvatarCircle(user.displayName(), 44, AppIndigo)
+                                    AvatarCircle(user.displayName(), 44, if (isLocked) AppRed else AppIndigo)
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(user.displayName(), fontWeight = FontWeight.Bold, color = AppText)
                                         Text("@${user.username}", color = AppMuted, style = MaterialTheme.typography.bodySmall)
-                                        user.roles?.takeIf { it.isNotEmpty() }?.let {
-                                            Spacer(Modifier.height(4.dp))
-                                            ChipText(it.joinToString(), AppIndigo)
+                                        Spacer(Modifier.height(6.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            user.roles?.takeIf { it.isNotEmpty() }?.let {
+                                                ChipText(it.joinToString(), AppIndigo)
+                                            }
+                                            ChipText(
+                                                text = if (isLocked) "Đã khóa" else "Hoạt động",
+                                                color = if (isLocked) AppRed else AppMint
+                                            )
                                         }
                                     }
-                                    IconButton(onClick = { viewModel.toggleUserLock(user) }) {
-                                        Icon(
-                                            imageVector = if (user.status == "LOCKED" || user.status == "INACTIVE") Icons.Default.Lock else Icons.Default.LockOpen,
-                                            contentDescription = "Khóa",
-                                            tint = if (user.status == "LOCKED" || user.status == "INACTIVE") AppRed else AppMint
-                                        )
+                                    if (isSelfAdmin) {
+                                        ChipText("Mặc định", AppMuted)
+                                    } else {
+                                        IconButton(onClick = {
+                                            viewModel.toggleUserLock(user) { message ->
+                                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                            }
+                                        }) {
+                                            Icon(
+                                                imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                                contentDescription = if (isLocked) "Mở khóa" else "Khóa",
+                                                tint = if (isLocked) AppRed else AppMint
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -298,16 +327,181 @@ fun AdminAuditLogScreen(
 
 @Composable
 fun RolePermissionScreen(
+    viewModel: AdminRbacViewModel = viewModel(),
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val rbacUiState by viewModel.rbacState.collectAsState()
+    val selectedRoleId by viewModel.selectedRoleId.collectAsState()
+    val draftPermissions by viewModel.draftPermissions.collectAsState()
+    val isSaving by viewModel.saving.collectAsState()
+
+    var searchQuery by remember { mutableStateOf("") }
+    var filterMode by remember { mutableStateOf("ALL") } // ALL | ENABLED | DISABLED
+
+    LaunchedEffect(Unit) {
+        viewModel.loadMatrix()
+    }
+
     AppBackground {
-        ExamTopBar("Phân quyền vai trò (RBAC)", onBack)
-        InfoBanner("Cấu hình quyền truy cập theo từng nhóm vai trò trong hệ thống.", AppIndigo, Icons.Default.Info)
-        Spacer(Modifier.weight(1f))
-        Button(onClick = onBack, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = AppIndigo)) {
-            Text("Lưu cấu hình phân quyền")
+        ExamTopBar("Ma trận phân quyền (RBAC)", onBack)
+        Spacer(Modifier.height(8.dp))
+
+        when (val state = rbacUiState) {
+            is UiState.Loading -> LoadingStateCard("Đang tải ma trận phân quyền...")
+            is UiState.Error -> {
+                InfoBanner(state.message, AppAmber, Icons.Default.Info)
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = { viewModel.loadMatrix() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Thử tải lại")
+                }
+            }
+            is UiState.Success -> {
+                val matrix = state.data
+                val selectedRole = matrix.roles.firstOrNull { it.id == selectedRoleId } ?: matrix.roles.firstOrNull()
+                if (selectedRole == null) {
+                    InfoBanner("Chưa có vai trò nào trong hệ thống.", AppMuted, Icons.Default.Info)
+                } else {
+                    val savedSet = selectedRole.permissions.orEmpty().toSet()
+                    val hasChanges = savedSet != draftPermissions
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        matrix.roles.forEach { role ->
+                            val isSelected = role.id == selectedRole.id
+                            val count = if (isSelected) draftPermissions.size else (role.permissions?.size ?: 0)
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { viewModel.selectRole(role.id) },
+                                label = {
+                                    Text(
+                                        text = "${role.name} ($count)",
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        placeholder = { Text("Tìm quyền theo tên hoặc mô tả...") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = filterMode == "ALL",
+                            onClick = { filterMode = "ALL" },
+                            label = { Text("Tất cả (${matrix.permissions.size})") }
+                        )
+                        FilterChip(
+                            selected = filterMode == "ENABLED",
+                            onClick = { filterMode = "ENABLED" },
+                            label = { Text("Đang bật (${draftPermissions.size})") }
+                        )
+                        FilterChip(
+                            selected = filterMode == "DISABLED",
+                            onClick = { filterMode = "DISABLED" },
+                            label = { Text("Chưa cấp (${(matrix.permissions.size - draftPermissions.size).coerceAtLeast(0)})") }
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+
+                    val query = searchQuery.trim().lowercase()
+                    val filteredPermissions = matrix.permissions.filter { perm ->
+                        val matchesQuery = query.isEmpty() ||
+                            perm.name.lowercase().contains(query) ||
+                            perm.description.orEmpty().lowercase().contains(query)
+                        val isOn = perm.name in draftPermissions
+                        val matchesFilter = when (filterMode) {
+                            "ENABLED" -> isOn
+                            "DISABLED" -> !isOn
+                            else -> true
+                        }
+                        matchesQuery && matchesFilter
+                    }
+                    val groupedPermissions = filteredPermissions.groupBy {
+                        it.name.substringBefore(":", missingDelimiterValue = "other")
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        RbacRoleSummaryCard(
+                            role = selectedRole,
+                            enabledCount = draftPermissions.size,
+                            totalCount = matrix.permissions.size,
+                            hasUnsavedChanges = hasChanges,
+                            onReset = { viewModel.resetDraft() }
+                        )
+
+                        if (groupedPermissions.isEmpty()) {
+                            InfoBanner("Không tìm thấy quyền nào khớp bộ lọc.", AppMuted, Icons.Default.Info)
+                        } else {
+                            groupedPermissions.forEach { (groupKey, groupPerms) ->
+                                RbacPermissionGroupCard(
+                                    groupKey = groupKey,
+                                    permissions = groupPerms,
+                                    enabledPermissions = draftPermissions,
+                                    enabled = !isSaving,
+                                    onTogglePermission = { viewModel.togglePermission(it) },
+                                    onToggleGroup = { names, enable -> viewModel.setGroupEnabled(names, enable) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            viewModel.savePermissions { ok, msg ->
+                                Toast.makeText(
+                                    context,
+                                    msg,
+                                    if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
+                        enabled = hasChanges && !isSaving,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppIndigo)
+                    ) {
+                        if (isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = AppSurface
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Đang lưu...")
+                        } else {
+                            Text(
+                                if (hasChanges) "Lưu cấu hình quyền (${selectedRole.name})"
+                                else "Cấu hình quyền ${selectedRole.name} đã đồng bộ"
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(ScreenBottomPadding))
+                }
+            }
         }
-        Spacer(Modifier.height(ScreenBottomPadding))
     }
 }
 

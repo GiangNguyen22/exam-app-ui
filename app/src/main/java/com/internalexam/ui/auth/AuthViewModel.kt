@@ -2,9 +2,11 @@ package com.internalexam.ui.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.gson.Gson
 import com.internalexam.data.SessionManager
 import com.internalexam.data.auth.toAppRole
 import com.internalexam.data.network.ApiClient
+import com.internalexam.data.network.ApiResponse
 import com.internalexam.data.network.LoginRequest
 import com.internalexam.model.mock.Role
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,10 +78,11 @@ class AuthViewModel : ViewModel() {
                     _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = msg)
                 }
             } catch (exception: HttpException) {
+                val backendMsg = parseErrorMessage(exception)
                 val msg = when (exception.code()) {
-                    401, 403 -> "Tên đăng nhập hoặc mật khẩu không chính xác"
-                    429 -> "Quá nhiều yêu cầu. Vui lòng thử lại sau 1 phút."
-                    else -> "Đăng nhập thất bại. Vui lòng thử lại sau."
+                    401, 403 -> backendMsg ?: "Tên đăng nhập hoặc mật khẩu không chính xác"
+                    429 -> backendMsg ?: "Quá nhiều yêu cầu. Vui lòng thử lại sau 1 phút."
+                    else -> backendMsg ?: "Đăng nhập thất bại. Vui lòng thử lại sau."
                 }
                 _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = msg)
             } catch (exception: Exception) {
@@ -141,5 +144,13 @@ class AuthViewModel : ViewModel() {
 
     fun clearError() {
         _uiState.value = _uiState.value.copy(errorMessage = null)
+    }
+
+    private fun parseErrorMessage(exception: HttpException): String? {
+        return runCatching {
+            val body = exception.response()?.errorBody()?.string().orEmpty()
+            if (body.isBlank()) return@runCatching null
+            Gson().fromJson(body, ApiResponse::class.java)?.message?.takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 }

@@ -193,3 +193,14 @@ Mỗi bản ghi thay đổi cần bao gồm các thông tin:
   - Tạo component dùng chung `ReportExportBar.kt` (`ReportExportActionRow` với nút **Xuất Excel** / **Xuất PDF** và `rememberReportExportLauncher` dùng `ActivityResultContracts.CreateDocument` ghi stream trên `Dispatchers.IO`).
   - Nâng cấp `ReportDashboardScreen` / `TeacherReportViewModel` (thêm thanh `FilterChip` chọn đề thi + 2 nút xuất báo cáo) và `AdminAuditLogScreen` / `AdminAuditLogViewModel` (thêm 2 nút xuất báo cáo giữ bộ lọc `action`/`resourceType`), đồng thời cập nhật `AuditLogFormatter.kt`.
   - Bổ sung unit test trong `ClientSecurityBufferAndRoleTest.kt` và xác minh `.\gradlew.bat testDebugUnitTest assembleDebug` (**24/24 unit tests PASS**, `BUILD SUCCESSFUL`).
+
+---
+
+### [UI-RBAC] Hoàn thiện Ma trận Phân quyền RBAC trên màn hình Admin Android
+* **Ngày thực hiện**: 2026-12-13
+* **Phạm vi tác động**: Android
+* **Tóm tắt**:
+  - Thêm `AdminRbacViewModel` (`RbacMatrixData`) trong `AdminViewModels.kt` tải song song `GET /api/rbac/roles` và `GET /api/rbac/permissions`, quản lý bản nháp quyền theo từng vai trò, hỗ trợ bật/tắt nhanh từng nhóm quyền và lưu qua `PUT /api/rbac/roles/{roleId}/permissions`.
+  - Tạo `RbacRoleSummaryCard` và `RbacPermissionGroupCard` trong `AdminComponents.kt` (gom nhóm quyền theo tài nguyên `exam`, `question`, `user`, `audit`, `rbac` với màu nhấn riêng, `Switch` trực quan, mã quyền monospace và nút `Chọn hết` / `Bỏ hết`).
+  - Nâng cấp `RolePermissionScreen` trong `AdminScreens.kt` (thanh `FilterChip` chọn vai trò kèm bộ đếm quyền, ô tìm kiếm quyền, bộ lọc `Tất cả` / `Đang bật` / `Chưa cấp`, cảnh báo thay đổi chưa lưu + nút `Khôi phục`, và nút Lưu đồng bộ).
+  - Xác minh `.\gradlew.bat testDebugUnitTest assembleDebug` (**24/24 unit tests PASS**, `BUILD SUCCESSFUL`).

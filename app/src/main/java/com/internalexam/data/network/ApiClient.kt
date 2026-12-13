@@ -36,7 +36,10 @@ object ApiClient {
         val configuredUrl = BuildConfig.API_BASE_URL.let {
             if (it.endsWith("/")) it else "$it/"
         }
-        val urls = mutableListOf(configuredUrl)
+        val urls = mutableListOf(activeBaseUrl)
+        if (!urls.contains(configuredUrl)) {
+            urls.add(configuredUrl)
+        }
         if (BuildConfig.DEBUG) {
             val devFallbacks = listOf("http://10.0.2.2:8080/", "http://127.0.0.1:8080/", "http://localhost:8080/")
             for (fallback in devFallbacks) {

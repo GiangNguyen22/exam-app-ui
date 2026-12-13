@@ -3,6 +3,9 @@ package com.internalexam.data
 import android.content.Context
 import com.internalexam.data.security.KeystoreCryptoManager
 import com.internalexam.model.mock.Role
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 object SessionManager {
     private const val PREFS_NAME = "internal_exam_session"
@@ -27,6 +30,9 @@ object SessionManager {
     var currentRole: Role? = null
         private set
 
+    private val _sessionActive = MutableStateFlow(false)
+    val sessionActive: StateFlow<Boolean> = _sessionActive.asStateFlow()
+
     fun initialize(context: Context) {
         if (prefsInitialized) return
         val resolvedContext = context.applicationContext ?: context
@@ -37,6 +43,7 @@ object SessionManager {
         val storedRefreshToken = prefs.getString(KEY_REFRESH_TOKEN, null)
         refreshToken = KeystoreCryptoManager.decrypt(storedRefreshToken, AAD_REFRESH_TOKEN)
         currentRole = prefs.getString(KEY_CURRENT_ROLE, null)?.toRole()
+        _sessionActive.value = hasActiveSession()
         prefsInitialized = true
     }
 
@@ -48,6 +55,7 @@ object SessionManager {
         accessToken = token
         refreshToken = refresh
         currentRole = role
+        _sessionActive.value = true
         ensureInitialized()
         val encryptedToken = KeystoreCryptoManager.encrypt(token, AAD_ACCESS_TOKEN)
         val encryptedRefresh = refresh?.let { KeystoreCryptoManager.encrypt(it, AAD_REFRESH_TOKEN) }
@@ -99,6 +107,7 @@ object SessionManager {
         accessToken = null
         refreshToken = null
         currentRole = null
+        _sessionActive.value = false
         if (prefsInitialized) {
             prefs.edit().clear().apply()
         }

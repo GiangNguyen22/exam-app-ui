@@ -86,6 +86,9 @@ fun ProfileScreen(
                 InfoBanner(uiState.message, color = AppRed)
                 Spacer(Modifier.height(12.dp))
                 PrimaryAction("Thử lại") { viewModel.loadProfile() }
+                Spacer(Modifier.height(10.dp))
+                PrimaryAction("Đăng xuất / Đăng nhập lại") { onLogout() }
+                Spacer(Modifier.height(ScreenBottomPadding))
             }
 
             is UiState.Success -> item {

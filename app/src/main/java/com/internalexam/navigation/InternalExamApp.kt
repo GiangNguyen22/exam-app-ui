@@ -1,5 +1,6 @@
 package com.internalexam.navigation
 
+import android.widget.Toast
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,10 +25,14 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -112,8 +117,20 @@ object Routes {
 @Composable
 fun InternalExamApp() {
     val nav = rememberNavController()
+    val context = LocalContext.current
+    val sessionActive by SessionManager.sessionActive.collectAsState()
     val current = nav.currentBackStackEntryAsState().value?.destination?.route.orEmpty()
     val hideBottomBar = current == Routes.Taking || current == Routes.Submit
+
+    LaunchedEffect(sessionActive, current) {
+        if (!sessionActive && current.isNotBlank() && current != Routes.Splash && current != Routes.Login) {
+            Toast.makeText(context, "Phiên đăng nhập đã hết hạn hoặc tài khoản bị khóa.", Toast.LENGTH_LONG).show()
+            nav.navigate(Routes.Login) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
     Scaffold(
         bottomBar = {
             if (!hideBottomBar) {
